@@ -1,0 +1,70 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/mini_player.dart';
+import 'home_screen.dart';
+import 'library_screen.dart';
+import 'search_screen.dart';
+
+/// Niche Home / Search tab, tar upore mini player.
+class RootShell extends StatefulWidget {
+  const RootShell({super.key});
+
+  @override
+  State<RootShell> createState() => _RootShellState();
+}
+
+class _RootShellState extends State<RootShell> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+
+    return Scaffold(
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          HomeScreen(onSearchTap: () => setState(() => _tab = 1)),
+          const SearchScreen(),
+          const LibraryScreen(),
+        ],
+      ),
+      bottomNavigationBar: keyboardOpen
+          ? null
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(10, 0, 10, 8),
+                  child: MiniPlayer(),
+                ),
+                NavigationBar(
+                  height: 64,
+                  backgroundColor: const Color(0xFF0E0E14),
+                  indicatorColor: cs.primary.withValues(alpha: 0.18),
+                  selectedIndex: _tab,
+                  onDestinationSelected: (i) => setState(() => _tab = i),
+                  destinations: const [
+                    NavigationDestination(
+                      icon: Icon(Icons.home_outlined),
+                      selectedIcon: Icon(Icons.home_rounded),
+                      label: 'Home',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.search_rounded),
+                      selectedIcon: Icon(Icons.search_rounded),
+                      label: 'Search',
+                    ),
+                    NavigationDestination(
+                      icon: Icon(Icons.library_music_outlined),
+                      selectedIcon: Icon(Icons.library_music_rounded),
+                      label: 'Library',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+    );
+  }
+}

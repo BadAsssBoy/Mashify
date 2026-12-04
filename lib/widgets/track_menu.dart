@@ -1,0 +1,239 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../models/track.dart';
+import '../services/library_controller.dart';
+import '../services/player_controller.dart';
+import 'common.dart';
+
+void toast(ScaffoldMessengerState m, String msg) {
+  m.hideCurrentSnackBar();
+  m.showSnackBar(SnackBar(
+    content: Text(msg),
+    behavior: SnackBarBehavior.floating,
+    duration: const Duration(seconds: 2),
+  ));
+}
+
+/// Choto text dialog (playlist nam, rename...). Cancel korle null.
+Future<String?> promptText(
+  BuildContext context, {
+  required String title,
+  String initial = '',
+  String hint = '',
+  String confirm = 'Save',
+}) {
+  final ctrl = TextEditingController(text: initial);
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: ctrl,
+        autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(hintText: hint),
+        onSubmitted: (v) => Navigator.of(ctx).pop(v.trim().isEmpty ? null : v.trim()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim().isEmpty ? null : ctrl.text.trim()),
+          child: Text(confirm),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Gaan er "..." menu — Spotify er moto.
+Future<void> showTrackMenu(
+  BuildContext context,
+  Track t, {
+  VoidCallback? onRemove,
+  String removeLabel = 'Remove',
+}) {
+  HapticFeedback.mediumImpact();
+  final messenger = ScaffoldMessenger.of(context);
+  final lib = LibraryScope.read(context);
+  final player = PlayerScope.read(context);
+
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheet) {
+      final cs = Theme.of(sheet).colorScheme;
+      void close() => Navigator.of(sheet).pop();
+      final liked = lib.isLiked(t.id);
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Row(children: [
+                Artwork(url: t.thumb, size: 56, radius: 12),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(t.cleanTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(sheet).textTheme.titleMedium),
+                    const SizedBox(height: 2),
+                    Text(t.cleanArtist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: cs.onSurfaceVariant)),
+                  ]),
+                ),
+              ]),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: Icon(liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  color: liked ? cs.primary : null),
+              title: Text(liked ? 'Remove from Liked Songs' : 'Add to Liked Songs'),
+              onTap: () {
+                final now = lib.toggleLike(t);
+                close();
+                toast(messenger, now ? 'Added to Liked Songs' : 'Removed from Liked Songs');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.playlist_add_rounded),
+              title: const Text('Add to playlist'),
+              onTap: () {
+                close();
+                showPlaylistPicker(context, t);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.queue_play_next_rounded),
+              title: const Text('Play next'),
+              onTap: () {
+                player.playNext(t);
+                close();
+                toast(messenger, 'Will play next');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.queue_music_rounded),
+              title: const Text('Add to queue'),
+              onTap: () {
+                player.addToQueue(t);
+                close();
+                toast(messenger, 'Added to queue');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.link_rounded),
+              title: const Text('Copy link'),
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: t.link));
+                close();
+                toast(messenger, 'Link copied');
+              },
+            ),
+            if (onRemove != null)
+              ListTile(
+                leading: Icon(Icons.remove_circle_outline_rounded, color: cs.error),
+                title: Text(removeLabel, style: TextStyle(color: cs.error)),
+                onTap: () {
+                  close();
+                  onRemove();
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// Kon playlist e add korbe — sathe notun playlist banano.
+Future<void> showPlaylistPicker(BuildContext context, Track t) {
+  final messenger = ScaffoldMessenger.of(context);
+  final lib = LibraryScope.read(context);
+
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheet) => ListenableBuilder(
+      listenable: lib,
+      builder: (context, _) {
+        final cs = Theme.of(context).colorScheme;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Add to playlist', style: Theme.of(context).textTheme.titleLarge),
+                  ),
+                ),
+                ListTile(
+                  leading: Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
+                    child: const Icon(Icons.add_rounded),
+                  ),
+                  title: const Text('New playlist'),
+                  onTap: () async {
+                    final name = await promptText(context,
+                        title: 'New playlist', hint: 'Playlist name', confirm: 'Create');
+                    if (name == null) return;
+                    final p = lib.createPlaylist(name);
+                    lib.addToPlaylist(p.id, t);
+                    if (sheet.mounted) Navigator.of(sheet).pop();
+                    toast(messenger, 'Added to ${p.name}');
+                  },
+                ),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final p in lib.playlists)
+                        ListTile(
+                          leading: Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                                color: cs.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(10)),
+                            child: const Icon(Icons.queue_music_rounded),
+                          ),
+                          title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text('${p.tracks.length} songs'),
+                          trailing: lib.inPlaylist(p.id, t.id)
+                              ? Icon(Icons.check_circle_rounded, color: cs.primary)
+                              : null,
+                          onTap: () {
+                            if (lib.inPlaylist(p.id, t.id)) {
+                              lib.removeFromPlaylist(p.id, t.id);
+                              toast(messenger, 'Removed from ${p.name}');
+                            } else {
+                              lib.addToPlaylist(p.id, t);
+                              toast(messenger, 'Added to ${p.name}');
+                            }
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}

@@ -1,0 +1,38 @@
+name: yt_audio_player
+description: Mashify — personal YouTube audio-only player (not for store distribution).
+publish_to: "none"
+version: 1.2.0+3
+
+environment:
+  sdk: ">=3.6.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0             # Flutter 3.50+ e Material alada package
+  cupertino_ui: ^1.1.7             # iOS page transition
+  shared_preferences: ^2.3.0       # likes, playlists save
+  cached_network_image: ^3.4.1     # thumbnail disk cache (druto home)
+  youtube_explode_dart: ^3.1.0     # search + audio stream URL
+  just_audio: ^0.9.42              # audio playback
+  audio_service: ^0.18.15          # background play + lock screen / notification
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icon/icon.png
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/icon/icon.png"
+  remove_alpha_ios: true
+  adaptive_icon_background: "assets/icon/icon_bg.png"
+  adaptive_icon_foreground: "assets/icon/icon_fg.png"
+

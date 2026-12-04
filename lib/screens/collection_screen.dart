@@ -1,0 +1,222 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import '../core/utils.dart';
+import '../models/track.dart';
+import '../services/library_controller.dart';
+import '../services/player_controller.dart';
+import '../widgets/common.dart';
+import '../widgets/mini_player.dart';
+import '../widgets/track_menu.dart';
+import '../widgets/track_tile.dart';
+
+enum CollectionKind { liked, recents, playlist }
+
+/// Liked Songs / Recently played / ekta playlist er gaan er list.
+class CollectionScreen extends StatelessWidget {
+  const CollectionScreen({super.key, required this.kind, this.playlistId});
+
+  final CollectionKind kind;
+  final String? playlistId;
+
+  @override
+  Widget build(BuildContext context) {
+    final lib = LibraryScope.of(context);
+    final c = PlayerScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+
+    final Playlist? pl = kind == CollectionKind.playlist ? lib.playlist(playlistId ?? '') : null;
+    late final String title;
+    late final List<Track> tracks;
+    late final Widget cover;
+
+    switch (kind) {
+      case CollectionKind.liked:
+        title = 'Liked Songs';
+        tracks = lib.liked;
+        cover = _GradientCover(icon: Icons.favorite_rounded, colors: [cs.primary, const Color(0xFF3B2DB5)]);
+      case CollectionKind.recents:
+        title = 'Recently played';
+        tracks = lib.recents;
+        cover = const _GradientCover(
+            icon: Icons.history_rounded, colors: [Color(0xFF0D7377), Color(0xFF14274E)]);
+      case CollectionKind.playlist:
+        title = pl?.name ?? 'Playlist';
+        tracks = pl?.tracks ?? const [];
+        cover = tracks.isEmpty
+            ? const _GradientCover(
+                icon: Icons.queue_music_rounded, colors: [Color(0xFF5038A0), Color(0xFF1E1E28)])
+            : Artwork(url: tracks.first.art, fallbackUrl: tracks.first.artFallback, radius: 20);
+    }
+
+    // playlist delete hoye gele ei screen theke ber hoye jai
+    if (kind == CollectionKind.playlist && pl == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+      });
+    }
+
+    return Scaffold(
+      bottomNavigationBar: c.current == null
+          ? null
+          : const SafeArea(
+              top: false,
+              child: Padding(padding: EdgeInsets.fromLTRB(10, 0, 10, 10), child: MiniPlayer()),
+            ),
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            backgroundColor: Colors.transparent,
+            actions: [
+              if (kind == CollectionKind.playlist && pl != null)
+                PopupMenuButton<String>(
+                  onSelected: (v) async {
+                    if (v == 'rename') {
+                      final name = await promptText(context,
+                          title: 'Rename playlist', initial: pl.name, hint: 'Playlist name');
+                      if (name != null) lib.renamePlaylist(pl.id, name);
+                    } else if (v == 'delete') {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Delete playlist?'),
+                          content: Text('"${pl.name}" will be removed. Your songs stay in Liked Songs.'),
+                          actions: [
+                            TextButton(
+                                onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+                            FilledButton(
+                                onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Delete')),
+                          ],
+                        ),
+                      );
+                      if (ok == true) lib.deletePlaylist(pl.id);
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'rename', child: Text('Rename')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete playlist')),
+                  ],
+                ),
+              if (kind == CollectionKind.recents && tracks.isNotEmpty)
+                IconButton(
+                  tooltip: 'Clear',
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                  onPressed: lib.clearRecents,
+                ),
+            ],
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
+              child: Column(
+                children: [
+                  SizedBox(width: 200, height: 200, child: cover),
+                  const SizedBox(height: 20),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(title, style: tt.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(plural(tracks.length, 'song'),
+                        style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: tracks.isEmpty ? null : () => c.shufflePlay(tracks),
+                        icon: const Icon(Icons.shuffle_rounded),
+                        label: const Text('Shuffle'),
+                      ),
+                      const Spacer(),
+                      Pressable(
+                        scale: 0.92,
+                        onTap: tracks.isEmpty
+                            ? null
+                            : () {
+                                HapticFeedback.mediumImpact();
+                                c.playFrom(tracks, 0);
+                              },
+                        child: Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            color: tracks.isEmpty ? cs.surfaceContainerHighest : cs.primary,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(Icons.play_arrow_rounded,
+                              size: 36, color: tracks.isEmpty ? cs.onSurfaceVariant : cs.onPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ),
+            ),
+          ),
+          if (tracks.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 32),
+                child: Text(
+                  switch (kind) {
+                    CollectionKind.liked => 'Tap the heart on any song to save it here.',
+                    CollectionKind.recents => 'Songs you play will show up here.',
+                    CollectionKind.playlist => 'Empty playlist. Use "Add to playlist" on any song.',
+                  },
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: cs.onSurfaceVariant),
+                ),
+              ),
+            )
+          else
+            SliverList.builder(
+              itemCount: tracks.length,
+              itemBuilder: (context, i) {
+                final t = tracks[i];
+                return TrackTile(
+                  track: t,
+                  isCurrent: c.current?.id == t.id,
+                  onTap: () => c.playFrom(tracks, i),
+                  removeLabel: switch (kind) {
+                    CollectionKind.liked => 'Remove from Liked Songs',
+                    CollectionKind.playlist => 'Remove from this playlist',
+                    CollectionKind.recents => 'Remove',
+                  },
+                  onRemove: switch (kind) {
+                    CollectionKind.liked => () => lib.removeFromLiked(t.id),
+                    CollectionKind.playlist => () => lib.removeFromPlaylist(pl?.id ?? '', t.id),
+                    CollectionKind.recents => null,
+                  },
+                );
+              },
+            ),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+      ),
+    );
+  }
+}
+
+class _GradientCover extends StatelessWidget {
+  const _GradientCover({required this.icon, required this.colors});
+
+  final IconData icon;
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+      ),
+      child: Icon(icon, size: 72, color: Colors.white),
+    );
+  }
+}

@@ -1,0 +1,184 @@
+import 'package:flutter/services.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../models/track.dart';
+import '../services/lyrics_service.dart';
+
+/// Live (synced) lyrics — gaan er sathe sathe line highlight hoy, tap korle oi jaygay jay.
+class LyricsView extends StatefulWidget {
+  const LyricsView({super.key, required this.track, required this.player});
+
+  final Track track;
+  final AudioPlayer player;
+
+  @override
+  State<LyricsView> createState() => _LyricsViewState();
+}
+
+enum _Status { loading, ready, notFound, error }
+
+class _LyricsViewState extends State<LyricsView> {
+  _Status _status = _Status.loading;
+  Lyrics? _lyrics;
+  List<GlobalKey> _keys = [];
+  int _active = -1;
+  DateTime _userScrolledAt = DateTime.fromMillisecondsSinceEpoch(0);
+  int _load = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetch();
+  }
+
+  @override
+  void didUpdateWidget(LyricsView old) {
+    super.didUpdateWidget(old);
+    if (old.track.id != widget.track.id) _fetch();
+  }
+
+  Future<void> _fetch() async {
+    final id = ++_load;
+    setState(() {
+      _status = _Status.loading;
+      _lyrics = null;
+      _active = -1;
+    });
+    try {
+      final l = await LyricsService.fetch(widget.track);
+      if (!mounted || id != _load) return;
+      setState(() {
+        _lyrics = l;
+        _keys = [for (var i = 0; i < (l?.synced.length ?? 0); i++) GlobalKey()];
+        _status = l == null ? _Status.notFound : _Status.ready;
+      });
+    } catch (_) {
+      if (!mounted || id != _load) return;
+      setState(() => _status = _Status.error);
+    }
+  }
+
+  void _follow(Duration pos, List<LyricLine> lines) {
+    var idx = -1;
+    final p = pos + const Duration(milliseconds: 250);
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].time <= p) {
+        idx = i;
+      } else {
+        break;
+      }
+    }
+    if (idx == _active) return;
+    _active = idx;
+    if (idx < 0) return;
+    // user nije scroll korle kichukkhon auto-scroll bondho
+    if (DateTime.now().difference(_userScrolledAt) < const Duration(seconds: 4)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = idx < _keys.length ? _keys[idx].currentContext : null;
+      if (ctx != null && mounted) {
+        Scrollable.ensureVisible(ctx,
+            alignment: 0.35, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    Widget message(IconData icon, String text, {VoidCallback? retry}) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 44, color: Colors.white.withValues(alpha: 0.6)),
+              const SizedBox(height: 12),
+              Text(text,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.7))),
+              if (retry != null) ...[
+                const SizedBox(height: 12),
+                TextButton(onPressed: retry, child: const Text('Retry')),
+              ],
+            ]),
+          ),
+        );
+
+    switch (_status) {
+      case _Status.loading:
+        return const Center(child: CircularProgressIndicator.adaptive());
+      case _Status.notFound:
+        return message(Icons.lyrics_outlined, 'No lyrics found for this song');
+      case _Status.error:
+        return message(Icons.wifi_off_rounded, 'Couldn\'t load lyrics', retry: _fetch);
+      case _Status.ready:
+        break;
+    }
+
+    final l = _lyrics!;
+    if (!l.hasSynced) {
+      // sudhu plain lyrics
+      return SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Text(l.plain ?? '',
+            style: const TextStyle(fontSize: 20, height: 1.5, fontWeight: FontWeight.w600)),
+      );
+    }
+
+    final lines = l.synced;
+    return NotificationListener<ScrollStartNotification>(
+      onNotification: (n) {
+        if (n.dragDetails != null) _userScrolledAt = DateTime.now();
+        return false;
+      },
+      child: StreamBuilder<Duration>(
+        stream: widget.player.positionStream,
+        builder: (context, snap) {
+          _follow(snap.data ?? Duration.zero, lines);
+          return ShaderMask(
+            // upore-niche fade
+            shaderCallback: (r) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.transparent, Colors.black, Colors.black, Colors.transparent],
+              stops: [0, 0.08, 0.92, 1],
+            ).createShader(r),
+            blendMode: BlendMode.dstIn,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.symmetric(vertical: MediaQuery.sizeOf(context).height * 0.12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < lines.length; i++)
+                    GestureDetector(
+                      key: _keys[i],
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        widget.player.seek(lines[i].time);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        child: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 250),
+                          style: TextStyle(
+                            fontSize: i == _active ? 27 : 24,
+                            fontWeight: FontWeight.w800,
+                            height: 1.25,
+                            color: i == _active
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: i < _active ? 0.35 : 0.45),
+                          ),
+                          child: Text(lines[i].text.isEmpty ? '♪' : lines[i].text),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
