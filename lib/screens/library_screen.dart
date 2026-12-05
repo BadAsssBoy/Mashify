@@ -4,9 +4,7 @@ import '../core/utils.dart';
 import '../models/track.dart';
 import '../services/library_controller.dart';
 import '../widgets/common.dart';
-import '../services/update_service.dart';
 import '../widgets/track_menu.dart';
-import '../widgets/update_sheet.dart';
 import 'collection_screen.dart';
 
 /// "Your Library" — Liked Songs, Recently played ar nijer playlist gulo.
@@ -94,17 +92,6 @@ class LibraryScreen extends StatelessWidget {
                   subtitle: 'Playlist · ${plural(p.tracks.length, 'song')}',
                   onTap: () => _open(context, CollectionKind.playlist, id: p.id),
                 ),
-            const SizedBox(height: 16),
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-              leading: Icon(Icons.system_update_rounded, color: cs.onSurfaceVariant),
-              title: const Text('Check for updates'),
-              subtitle: FutureBuilder<String>(
-                future: UpdateService.currentVersion(),
-                builder: (_, snap) => Text('Mashify v${snap.data ?? ''}'),
-              ),
-              onTap: () => checkForUpdate(context, manual: true),
-            ),
           ],
         ),
       ),

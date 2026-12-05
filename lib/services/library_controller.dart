@@ -142,6 +142,14 @@ class LibraryController extends ChangeNotifier {
     _save();
   }
 
+  /// Home er cache muche dey — porer bar Home khulle notun kore load hobe.
+  void clearHomeCache() {
+    homeCache.clear();
+    _homeTs.clear();
+    _prefs?.remove(_homeKey);
+    _prefs?.remove(_homeTsKey);
+  }
+
   // ---------- Home cache (notify kore na) ----------
   void saveHome(String key, List<Track> tracks) {
     homeCache[key] = tracks;

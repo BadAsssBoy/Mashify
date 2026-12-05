@@ -10,8 +10,10 @@ Future<void> checkForUpdate(BuildContext context, {bool manual = false}) async {
   UpdateInfo? info;
   try {
     info = await UpdateService.check();
-  } catch (_) {
-    if (manual) toast(messenger, 'Couldn\'t check for updates');
+  } catch (e) {
+    var why = e.toString().split('\n').first;
+    if (why.length > 80) why = why.substring(0, 80);
+    if (manual) toast(messenger, 'Couldn\'t check for updates\n[$why]');
     return;
   }
   if (!context.mounted) return;

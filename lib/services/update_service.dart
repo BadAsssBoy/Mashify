@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class UpdateInfo {
@@ -46,6 +47,60 @@ class UpdateService {
   static Future<UpdateInfo?> check() async {
     if (!Platform.isAndroid) return null;
     final cur = await currentVersion();
+    try {
+      return await _viaApi(cur);
+    } catch (e) {
+      // GitHub API rate-limit (shared IP) ba block hole — API chhara pothe try kori
+      debugPrint('[Mashify] update: API failed (${e.toString().split('\n').first}), trying redirect');
+      try {
+        return await _viaRedirect(cur);
+      } catch (e2) {
+        debugPrint('[Mashify] update: redirect failed too: ${e2.toString().split('\n').first}');
+        rethrow;
+      }
+    }
+  }
+
+  /// API chhara: github.com/<repo>/releases/latest redirect kore latest tag e — rate limit nei.
+  static Future<UpdateInfo?> _viaRedirect(String cur) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client
+          .getUrl(Uri.https('github.com', '/$repo/releases/latest'))
+          .timeout(const Duration(seconds: 10));
+      req.followRedirects = false;
+      req.headers.set(HttpHeaders.userAgentHeader, 'Mashify-updater');
+      final res = await req.close().timeout(const Duration(seconds: 12));
+      final loc = res.headers.value(HttpHeaders.locationHeader);
+      await res.drain<void>();
+      if (loc == null || !loc.contains('/tag/')) return null; // kono release nei
+      final tag = Uri.decodeComponent(loc.split('/tag/').last.split('?').first);
+      if (!isNewer(tag, cur)) return null;
+      final ver = tag.replaceFirst(RegExp(r'^[vV]'), '');
+      var notes = '';
+      try {
+        final r2 = await client
+            .getUrl(Uri.https('raw.githubusercontent.com', '/$repo/main/notes.md'))
+            .timeout(const Duration(seconds: 8));
+        final res2 = await r2.close().timeout(const Duration(seconds: 8));
+        if (res2.statusCode == 200) {
+          notes = (await res2.transform(utf8.decoder).join()).trim();
+        } else {
+          await res2.drain<void>();
+        }
+      } catch (_) {}
+      return UpdateInfo(
+        version: ver,
+        notes: notes,
+        url: 'https://github.com/$repo/releases/download/$tag/Mashify-$ver.apk',
+        size: 0,
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<UpdateInfo?> _viaApi(String cur) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
       final req = await client

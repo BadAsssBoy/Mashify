@@ -4,6 +4,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/update_sheet.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
+import 'profile_screen.dart';
 import 'search_screen.dart';
 
 /// Niche Home / Search tab, tar upore mini player.
@@ -38,6 +39,7 @@ class _RootShellState extends State<RootShell> {
           HomeScreen(onSearchTap: () => setState(() => _tab = 1)),
           const SearchScreen(),
           const LibraryScreen(),
+          const ProfileScreen(),
         ],
       ),
       bottomNavigationBar: keyboardOpen
@@ -71,10 +73,40 @@ class _RootShellState extends State<RootShell> {
                       selectedIcon: Icon(Icons.library_music_rounded),
                       label: 'Library',
                     ),
+                    NavigationDestination(
+                      icon: _LogoIcon(selected: false),
+                      selectedIcon: _LogoIcon(selected: true),
+                      label: 'Profile',
+                    ),
                   ],
                 ),
               ],
             ),
+    );
+  }
+}
+
+/// Nav bar e Mashify logo — selected hole ring dekhay.
+class _LogoIcon extends StatelessWidget {
+  const _LogoIcon({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: 28,
+      height: 28,
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: selected ? cs.primary : Colors.transparent, width: 2),
+      ),
+      child: Opacity(
+        opacity: selected ? 1 : 0.75,
+        child: ClipOval(child: Image.asset('assets/icon/icon.png', fit: BoxFit.cover)),
+      ),
     );
   }
 }

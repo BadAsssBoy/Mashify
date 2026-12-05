@@ -1,11 +1,13 @@
-## Mashify v1.4.1
+## Mashify v1.4.2
 
 ### What's new
-- Lyrics now load together with the music, so the Lyrics tab opens instantly
-- Lyrics for the next song are prepared in advance
-- Faster lyrics loading: captions and lyrics are fetched at the same time
+- **New Profile tab** with the Mashify logo: your stats (liked songs, playlists, recently played), update check, data cleanup and About, laid out like Spotify's settings page
+- **Check for updates** now lives in the Profile tab
+- **More reliable update check:** if GitHub's API is rate-limited on your network, Mashify now falls back to another route, and shows the reason when it can't check
+- New options to clear recently played, clear search history and refresh Home
+- Lyrics load together with the music, so the Lyrics tab opens instantly
 
 ### Install
-Download `Mashify-1.4.1.apk` below, or just open Mashify and tap Update when asked.
+Open Mashify and tap Update when asked, or download `Mashify-1.4.2.apk` below.
 
 > ⚠️ For educational use only. Not affiliated with YouTube or Google.
