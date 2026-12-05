@@ -80,10 +80,10 @@ class YtService {
           return await SearchFeed.start(yt, query);
         } catch (e) {
           last = e;
-          debugPrint('[Sur] search "$query" try ${attempt + 1} failed: ${e.toString().split('\n').first}');
+          debugPrint('[Mashify] search "$query" try ${attempt + 1} failed: ${e.toString().split('\n').first}');
           if (_isAbuse(e)) {
             _blockedUntil = DateTime.now().add(const Duration(minutes: 15));
-            debugPrint('[Sur] Google is limiting this network — search paused 15 min');
+            debugPrint('[Mashify] Google is limiting this network — search paused 15 min');
             throw SearchBlockedException();
           }
           if (e is FormatException) break; // retry kore lav nei
@@ -126,7 +126,7 @@ class YtService {
         return SearchFeed.fromNp(r ?? const {});
       } catch (e) {
         last = e;
-        debugPrint('[Sur] np search "$query" try ${attempt + 1} failed: ${e.toString().split('\n').first}');
+        debugPrint('[Mashify] np search "$query" try ${attempt + 1} failed: ${e.toString().split('\n').first}');
         if (e.toString().contains('ReCaptcha')) {
           _blockedUntil = DateTime.now().add(const Duration(minutes: 5));
           throw SearchBlockedException();
@@ -164,17 +164,17 @@ class YtService {
           audio = audio.where((s) => s.container == StreamContainer.mp4).toList();
         }
         if (audio.isEmpty) {
-          debugPrint('[Sur] $id client $i: no usable audio');
+          debugPrint('[Mashify] $id client $i: no usable audio');
           continue;
         }
         audio.sort((a, b) => b.bitrate.compareTo(a.bitrate));
         final best = audio.first;
         if (seen.add(best.url.toString())) {
-          debugPrint('[Sur] $id client $i: got ${best.container.name} ${best.bitrate}');
+          debugPrint('[Mashify] $id client $i: got ${best.container.name} ${best.bitrate}');
           yield best;
         }
       } catch (e) {
-        debugPrint('[Sur] $id client $i failed: ${e.toString().split('\n').first}');
+        debugPrint('[Mashify] $id client $i failed: ${e.toString().split('\n').first}');
       }
     }
   }
@@ -211,7 +211,7 @@ class YtService {
     final sw = Stopwatch()..start();
     late final Future<List<NpStream>> f;
     f = _fetchNewPipe(id).timeout(const Duration(seconds: 30)).then((s) {
-      debugPrint('[Sur] $id newpipe resolved in ${sw.elapsedMilliseconds}ms');
+      debugPrint('[Mashify] $id newpipe resolved in ${sw.elapsedMilliseconds}ms');
       _npCache[id] = _NpEntry(s, DateTime.now());
       return s;
     }).whenComplete(() {
@@ -233,10 +233,10 @@ class YtService {
           .get(info)
           .first
           .timeout(const Duration(seconds: 12));
-      debugPrint('[Sur] probe ok: ${first.length} bytes');
+      debugPrint('[Mashify] probe ok: ${first.length} bytes');
       return true;
     } catch (e) {
-      debugPrint('[Sur] probe failed: ${e.toString().split('\n').first}');
+      debugPrint('[Mashify] probe failed: ${e.toString().split('\n').first}');
       return false;
     }
   }
@@ -302,7 +302,7 @@ class YtAudioSource extends StreamAudioSource {
         if (ce >= end) break;
       }
     } catch (e) {
-      debugPrint('[Sur] download error at byte $pos: ${e.toString().split('\n').first}');
+      debugPrint('[Mashify] download error at byte $pos: ${e.toString().split('\n').first}');
       rethrow;
     }
   }

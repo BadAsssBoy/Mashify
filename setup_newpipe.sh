@@ -23,6 +23,22 @@ sed "s/__PKG__/$PKG/" "$SRC/MainActivity.kt" > "$MA"
 sed "s/__PKG__/$PKG/" "$SRC/NewPipeBridge.kt" > "$DIR/NewPipeBridge.kt"
 echo "✅ $MA"
 echo "✅ $DIR/NewPipeBridge.kt"
+sed "s/__PKG__/$PKG/" "$SRC/MashifyFileProvider.kt" > "$DIR/MashifyFileProvider.kt"
+echo "✅ $DIR/MashifyFileProvider.kt"
+
+# ---------- In-app update: FileProvider + permission ----------
+RES=android/app/src/main/res/xml
+mkdir -p "$RES"
+cp "$SRC/res/mashify_file_paths.xml" "$RES/mashify_file_paths.xml"
+M=android/app/src/main/AndroidManifest.xml
+if ! grep -q MashifyFileProvider "$M"; then
+  cp "$M" "$M.bak"
+  perl -0pi -e 's#</application>#    <provider android:name=".MashifyFileProvider" android:authorities="\$\{applicationId\}.fileprovider" android:exported="false" android:grantUriPermissions="true">\n            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="\@xml/mashify_file_paths"/>\n        </provider>\n    </application>#' "$M"
+fi
+if ! grep -q REQUEST_INSTALL_PACKAGES "$M"; then
+  perl -0pi -e 's#(<application)#<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    $1#' "$M"
+fi
+echo "✅ AndroidManifest (update installer)"
 
 # ---------- Gradle ----------
 MARK="// ---- Sur: NewPipe Extractor ----"

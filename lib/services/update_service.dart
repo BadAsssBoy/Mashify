@@ -1,0 +1,134 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+
+class UpdateInfo {
+  const UpdateInfo({required this.version, required this.notes, required this.url, required this.size});
+
+  final String version; // jemon 1.3.1
+  final String notes;
+  final String url; // APK download link
+  final int size; // bytes
+}
+
+/// GitHub Releases theke notun version khuje, app er moddhei download kore install er dhap e ney.
+class UpdateService {
+  static const repo = 'BadAsssBoy/Mashify';
+  static const _ch = MethodChannel('sur/newpipe');
+
+  static Future<String>? _version;
+  static Future<String> currentVersion() => _version ??= () async {
+        try {
+          return (await _ch.invokeMethod<String>('appVersion')) ?? '0.0.0';
+        } catch (_) {
+          return '0.0.0';
+        }
+      }();
+
+  static List<int> _parts(String v) {
+    final m = RegExp(r'(\d+)\.(\d+)(?:\.(\d+))?').firstMatch(v);
+    if (m == null) return const [0, 0, 0];
+    return [for (var i = 1; i <= 3; i++) int.tryParse(m.group(i) ?? '0') ?? 0];
+  }
+
+  static bool isNewer(String candidate, String current) {
+    final a = _parts(candidate);
+    final b = _parts(current);
+    for (var i = 0; i < 3; i++) {
+      if (a[i] != b[i]) return a[i] > b[i];
+    }
+    return false;
+  }
+
+  /// Notun version thakle info, na thakle null. Net/GitHub e shomossa hole exception.
+  static Future<UpdateInfo?> check() async {
+    if (!Platform.isAndroid) return null;
+    final cur = await currentVersion();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client
+          .getUrl(Uri.https('api.github.com', '/repos/$repo/releases/latest'))
+          .timeout(const Duration(seconds: 10));
+      req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+      req.headers.set(HttpHeaders.userAgentHeader, 'Mashify-updater');
+      final res = await req.close().timeout(const Duration(seconds: 12));
+      if (res.statusCode == 404) {
+        await res.drain<void>();
+        return null; // kono release nei
+      }
+      if (res.statusCode != 200) {
+        await res.drain<void>();
+        throw HttpException('GitHub ${res.statusCode}');
+      }
+      final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 12));
+      final j = jsonDecode(body) as Map<String, dynamic>;
+      final tag = (j['tag_name'] as String?) ?? '';
+      if (!isNewer(tag, cur)) return null;
+      final assets = (j['assets'] as List?) ?? const [];
+      for (final a in assets) {
+        final m = a as Map<String, dynamic>;
+        final name = (m['name'] as String?) ?? '';
+        if (name.toLowerCase().endsWith('.apk')) {
+          return UpdateInfo(
+            version: tag.replaceFirst(RegExp(r'^[vV]'), ''),
+            notes: ((j['body'] as String?) ?? '').trim(),
+            url: m['browser_download_url'] as String,
+            size: (m['size'] as num?)?.toInt() ?? 0,
+          );
+        }
+      }
+      return null; // release ache kintu APK nei
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<bool> canInstall() async {
+    try {
+      return (await _ch.invokeMethod<bool>('canInstall')) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> openInstallSettings() => _ch.invokeMethod('openInstallSettings');
+
+  /// APK download kore path dey. [onProgress] 0..1
+  static Future<String> download(UpdateInfo u, void Function(double) onProgress) async {
+    final dir = await _ch.invokeMethod<String>('cacheDir');
+    final file = File('$dir/Mashify-update.apk');
+    if (await file.exists()) await file.delete();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client.getUrl(Uri.parse(u.url));
+      req.headers.set(HttpHeaders.userAgentHeader, 'Mashify-updater');
+      final res = await req.close();
+      if (res.statusCode != 200) {
+        await res.drain<void>();
+        throw HttpException('Download failed (${res.statusCode})');
+      }
+      final total = u.size > 0 ? u.size : res.contentLength;
+      final sink = file.openWrite();
+      var got = 0;
+      try {
+        await for (final chunk in res.timeout(const Duration(seconds: 30))) {
+          sink.add(chunk);
+          got += chunk.length;
+          if (total > 0) onProgress((got / total).clamp(0.0, 1.0));
+        }
+      } finally {
+        await sink.close();
+      }
+      if (u.size > 0 && await file.length() != u.size) {
+        throw const HttpException('Download incomplete');
+      }
+      return file.path;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<void> install(String path) => _ch.invokeMethod('installApk', {'path': path});
+}

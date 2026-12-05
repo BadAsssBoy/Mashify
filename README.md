@@ -25,6 +25,7 @@
 - Shuffle, repeat (off / all / one), sleep timer, queue sheet with drag-to-reorder and swipe-to-remove
 - Double-tap the artwork to like a song
 - Playback stops when the app is swiped away from recents
+- In-app updates: checks GitHub Releases for a newer version, downloads the APK inside the app and hands it to the Android installer
 - Faster starts: next tracks are resolved ahead of time
 
 **Lyrics**

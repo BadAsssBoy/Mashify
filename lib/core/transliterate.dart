@@ -2,6 +2,8 @@
 /// Jemon: "আমি তোমাকে ভালোবাসি" -> "Ami tomake bhalobashi"
 library;
 
+import 'transliterate_ur.dart';
+
 class _Script {
   const _Script({
     required this.lo,
@@ -106,12 +108,16 @@ bool hasIndicScript(String s) {
     final cu = s.codeUnitAt(i);
     if (_bn.has(cu) || _hi.has(cu)) return true;
   }
-  return false;
+  return hasArabicScript(s);
 }
 
 /// Pura text romanize kore. Indic lekha na thakle jemon ache temni dey.
 String romanize(String text) {
   if (!hasIndicScript(text)) return text;
+  if (hasArabicScript(text)) {
+    text = romanizeArabic(text); // Urdu
+    if (!hasIndicScript(text)) return text;
+  }
 
   final out = StringBuffer();
   final n = text.length;

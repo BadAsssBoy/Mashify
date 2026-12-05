@@ -1,6 +1,10 @@
 package __PKG__
 
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import android.os.Handler
 import android.os.Looper
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -36,6 +40,41 @@ class MainActivity : AudioServiceActivity() {
                         if (id == null) result.error("ARG", "id missing", null)
                         else run { NewPipeBridge.audioStreams(id) }
                     }
+                    "appVersion" -> {
+                        try {
+                            result.success(packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0")
+                        } catch (e: Throwable) {
+                            result.success("0.0.0")
+                        }
+                    }
+                    "cacheDir" -> result.success(cacheDir.absolutePath)
+                    "canInstall" -> result.success(
+                        if (android.os.Build.VERSION.SDK_INT >= 26) packageManager.canRequestPackageInstalls() else true
+                    )
+                    "openInstallSettings" -> {
+                        try {
+                            startActivity(
+                                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            result.success(true)
+                        } catch (e: Throwable) {
+                            result.error("SETTINGS", e.toString(), null)
+                        }
+                    }
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        try {
+                            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", File(path!!))
+                            val i = Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(uri, "application/vnd.android.package-archive")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(i)
+                            result.success(true)
+                        } catch (e: Throwable) {
+                            result.error("INSTALL", e.toString(), null)
+                        }
+                    }
                     "pinShortcut" -> {
                         // Home screen e Mashify icon add korar system dialog dekhay
                         try {
@@ -56,6 +95,11 @@ class MainActivity : AudioServiceActivity() {
                         } catch (e: Throwable) {
                             result.success(false)
                         }
+                    }
+                    "captions" -> {
+                        val id = call.argument<String>("id")
+                        if (id == null) result.error("ARG", "id missing", null)
+                        else run { NewPipeBridge.captions(id) }
                     }
                     "search" -> {
                         val q = call.argument<String>("q")

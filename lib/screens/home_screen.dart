@@ -129,9 +129,9 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
           _usedQuery[i] = q;
           break;
         }
-        debugPrint('[Sur] section "${_sections[i].$1}" "$q": only ${r.length} results');
+        debugPrint('[Mashify] section "${_sections[i].$1}" "$q": only ${r.length} results');
       } catch (e) {
-        debugPrint('[Sur] section "${_sections[i].$1}" "$q" failed: ${e.toString().split('\n').first}');
+        debugPrint('[Mashify] section "${_sections[i].$1}" "$q" failed: ${e.toString().split('\n').first}');
       }
     }
     if (!mounted || gen != _gen) return;
@@ -161,7 +161,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
         _feedFailed = false;
       });
     } catch (e) {
-      debugPrint('[Sur] discover feed failed: ${e.toString().split('\n').first}');
+      debugPrint('[Mashify] discover feed failed: ${e.toString().split('\n').first}');
       if (!mounted || gen != _gen) return;
       setState(() => _feedFailed = true);
     }

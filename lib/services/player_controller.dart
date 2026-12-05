@@ -19,9 +19,15 @@ enum LoopKind { off, all, one }
 /// Queue, playback, shuffle/repeat, sleep timer ar dynamic color — shob ek jaygay.
 class PlayerController extends ChangeNotifier {
   PlayerController(this.yt, this.library) {
-    _sub = player.processingStateStream.listen((s) {
-      if (s == ProcessingState.completed) next(auto: true);
+    _sub = player.processingStateStream.listen((st) {
+      if (st == ProcessingState.completed) _onCompleted();
     });
+    // Player error hole (stream link expire / connection drop) — nijei abar try kori
+    _errSub = player.playbackEventStream.listen((_) {}, onError: (Object e, StackTrace _) {
+      debugPrint('[Mashify] player error: $e');
+      _recover('player error');
+    });
+    _watch = Timer.periodic(const Duration(seconds: 4), (_) => _tick());
   }
 
   final YtService yt;
@@ -31,12 +37,33 @@ class PlayerController extends ChangeNotifier {
   MashifyHandler? handler;
 
   // Android e headers sorasori ExoPlayer e jabe (proxy chara)
-  final AudioPlayer player = AudioPlayer(useProxyForRequestHeaders: false);
+  final AudioPlayer player = AudioPlayer(
+    useProxyForRequestHeaders: false,
+    // Boro buffer — net ektu slow hole-o gaan atke na
+    audioLoadConfiguration: const AudioLoadConfiguration(
+      androidLoadControl: AndroidLoadControl(
+        minBufferDuration: Duration(seconds: 30),
+        maxBufferDuration: Duration(seconds: 90),
+        bufferForPlaybackDuration: Duration(seconds: 2),
+        bufferForPlaybackAfterRebufferDuration: Duration(seconds: 5),
+        backBufferDuration: Duration(seconds: 15),
+      ),
+      darwinLoadControl: DarwinLoadControl(preferredForwardBufferDuration: Duration(seconds: 60)),
+    ),
+  );
 
   /// Bajte thaka gaaner artwork theke banano color scheme
   final ValueNotifier<ColorScheme?> scheme = ValueNotifier(null);
 
   late final StreamSubscription<ProcessingState> _sub;
+  late final StreamSubscription<PlaybackEvent> _errSub;
+  Timer? _watch;
+  bool _recovering = false;
+  int _recoverCount = 0;
+  DateTime _lastRecoverAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime? _stallSince;
+  Duration _lastPos = Duration.zero;
+  int _lowVolTicks = 0;
   List<Track> _queue = [];
   List<Track> _original = []; // shuffle off korle ei order e ferot
   int _index = -1;
@@ -193,91 +220,105 @@ class PlayerController extends ChangeNotifier {
   }
 
   // ---------- Playback ----------
-  Future<void> _playAt(int i) async {
-    if (i < 0 || i >= _queue.length) return;
-    final token = ++_token;
-    _index = i;
-    _resolving = true;
-    _error = null;
-    notifyListeners();
-
-    final v = _queue[i];
-    unawaited(_loadScheme(v, token));
-
-    Object? lastError;
-    var ok = false;
-    yt.playbackStart();
-    try {
-      await player.stop();
-      final item = MediaItem(
+  MediaItem _itemFor(Track v) => MediaItem(
         id: v.id,
         title: v.cleanTitle,
         artist: v.cleanArtist,
         artUri: Uri.parse(v.artFallback),
         duration: v.duration,
       );
-      handler?.setItem(item);
-      if (Platform.isAndroid) {
-        // Android: NewPipe stream. Cache kora link expire hoye gele ekbar notun kore try.
-        for (var attempt = 0; attempt < 2 && !ok; attempt++) {
-          try {
-            final streams = await yt
-                .newPipeStreams(v.id, force: attempt == 1)
-                .timeout(const Duration(seconds: 40));
-            debugPrint('[Sur] ${v.id} newpipe: ${streams.length} audio streams (try ${attempt + 1})');
-            for (final s in streams.take(2)) {
-              if (token != _token) return;
+
+  /// Stream link ber kore player e dey. [start] dile oi position theke shuru (recovery).
+  /// true = baja shuru hoyeche.
+  Future<bool> _startSource(Track v, MediaItem item, int token,
+      {bool force = false, Duration? start}) async {
+    Object? lastError;
+    var ok = false;
+    if (Platform.isAndroid) {
+      for (var attempt = 0; attempt < 2 && !ok; attempt++) {
+        try {
+          final streams = await yt
+              .newPipeStreams(v.id, force: force || attempt == 1)
+              .timeout(const Duration(seconds: 40));
+          debugPrint('[Mashify] ${v.id} newpipe: ${streams.length} audio streams (try ${attempt + 1})');
+          for (final s in streams.take(2)) {
+            if (token != _token) return false;
+            try {
+              await player
+                  .setAudioSource(AudioSource.uri(Uri.parse(s.url), headers: s.headers, tag: item),
+                      initialPosition: start)
+                  .timeout(const Duration(seconds: 15));
+              if (token != _token) return false;
+              player.play(); // await korbo na
+              ok = true;
+              break;
+            } catch (e) {
+              lastError = e;
+              debugPrint('[Mashify] ${v.id} player failed: $e');
               try {
-                await player
-                    .setAudioSource(AudioSource.uri(Uri.parse(s.url), headers: s.headers, tag: item))
-                    .timeout(const Duration(seconds: 15));
-                if (token != _token) return;
-                player.play(); // await korbo na
-                ok = true;
-                break;
-              } catch (e) {
-                lastError = e;
-                debugPrint('[Sur] ${v.id} player failed: $e');
-                try {
-                  await player.stop();
-                } catch (_) {}
-              }
+                await player.stop();
+              } catch (_) {}
             }
-          } catch (e) {
-            lastError = e;
-            debugPrint('[Sur] ${v.id} newpipe failed: ${e.toString().split('\n').first}');
           }
-        }
-      } else {
-        // iOS: youtube_explode path
-        await for (final info in yt.audioStreams(VideoId(v.id))) {
-          if (token != _token) return;
-          if (!await yt.probe(info)) continue;
-          if (token != _token) return;
-          try {
-            await player.setAudioSource(YtAudioSource(yt.yt, info, tag: item));
-            if (token != _token) return;
-            player.play();
-            ok = true;
-            break;
-          } catch (e) {
-            lastError = e;
-            debugPrint('[Sur] ${v.id} player failed: $e');
-          }
+        } catch (e) {
+          lastError = e;
+          debugPrint('[Mashify] ${v.id} newpipe failed: ${e.toString().split('\n').first}');
         }
       }
+    } else {
+      // iOS: youtube_explode path
+      await for (final info in yt.audioStreams(VideoId(v.id))) {
+        if (token != _token) return false;
+        if (!await yt.probe(info)) continue;
+        if (token != _token) return false;
+        try {
+          await player.setAudioSource(YtAudioSource(yt.yt, info, tag: item), initialPosition: start);
+          if (token != _token) return false;
+          player.play();
+          ok = true;
+          break;
+        } catch (e) {
+          lastError = e;
+          debugPrint('[Mashify] ${v.id} player failed: $e');
+        }
+      }
+    }
+    if (!ok && token == _token) {
+      debugPrint('[Mashify] all clients failed for ${v.id}: $lastError');
+      var why = (lastError ?? 'no audio streams returned').toString().split('\n').first;
+      if (why.length > 140) why = why.substring(0, 140);
+      _error = 'Couldn\'t play this track.\n[$why]';
+    }
+    return ok;
+  }
+
+  Future<void> _playAt(int i) async {
+    if (i < 0 || i >= _queue.length) return;
+    final token = ++_token;
+    _index = i;
+    _resolving = true;
+    _error = null;
+    _recoverCount = 0;
+    _stallSince = null;
+    _lastPos = Duration.zero;
+    notifyListeners();
+
+    final v = _queue[i];
+    unawaited(_loadScheme(v, token));
+
+    yt.playbackStart();
+    try {
+      await player.stop();
+      final item = _itemFor(v);
+      handler?.setItem(item);
+      final ok = await _startSource(v, item, token);
       if (ok) {
         player.setSpeed(_speed);
         library.addRecent(v);
         _prefetchNext(token);
-      } else if (token == _token) {
-        debugPrint('[Sur] all clients failed for ${v.id}: $lastError');
-        var why = (lastError ?? 'no audio streams returned').toString().split('\n').first;
-        if (why.length > 140) why = why.substring(0, 140);
-        _error = 'Couldn\'t play this track.\n[$why]';
       }
     } catch (e) {
-      debugPrint('[Sur] play error: $e');
+      debugPrint('[Mashify] play error: $e');
       if (token == _token) _error = 'Couldn\'t play this track. Try another one.';
     } finally {
       yt.playbackEnd();
@@ -285,6 +326,94 @@ class PlayerController extends ChangeNotifier {
         _resolving = false;
         notifyListeners();
       }
+    }
+  }
+
+  // ---------- Auto recovery (mute / atke jawa / ague shesh hoye jawa) ----------
+  /// Gaan shesh holo — kintu asholei shesh kina check kori.
+  void _onCompleted() {
+    final v = current;
+    final pos = player.position;
+    final real = player.duration; // audio file nijer duration
+    final listed = v?.duration; // YouTube e likha duration
+    debugPrint('[Mashify] completed at ${pos.inSeconds}s (audio ${real?.inSeconds}s, listed ${listed?.inSeconds}s)');
+    if (v != null && !_recovering && !_resolving && _recoverCount < 3 && pos > const Duration(seconds: 2)) {
+      // Audio file er duration er cheye 3s+ age shesh holei connection kete geche
+      final cut = real != null && real - pos > const Duration(seconds: 3);
+      final cutListed = listed != null && listed - pos > const Duration(seconds: 12);
+      if (cut || (real == null && cutListed)) {
+        _recover('ended early at ${pos.inSeconds}s');
+        return;
+      }
+    }
+    next(auto: true);
+  }
+
+  /// Notun stream link niye ager position theke abar baja.
+  Future<void> _recover(String why) async {
+    final v = current;
+    if (v == null || _resolving || _recovering) return;
+    if (DateTime.now().difference(_lastRecoverAt) > const Duration(minutes: 3)) _recoverCount = 0;
+    if (_recoverCount >= 3) {
+      debugPrint('[Mashify] recover: giving up ($why)');
+      return;
+    }
+    _recoverCount++;
+    _lastRecoverAt = DateTime.now();
+    _recovering = true;
+    final token = _token;
+    final pos = player.position == Duration.zero ? _lastPos : player.position;
+    debugPrint('[Mashify] recovering ($why) at ${pos.inSeconds}s, try $_recoverCount');
+    yt.playbackStart();
+    try {
+      final item = _itemFor(v);
+      final ok = await _startSource(v, item, token, force: true, start: pos);
+      if (ok) {
+        _error = null;
+        player.setSpeed(_speed);
+      }
+    } catch (e) {
+      debugPrint('[Mashify] recover failed: $e');
+    } finally {
+      yt.playbackEnd();
+      _recovering = false;
+      _stallSince = null;
+      notifyListeners();
+    }
+  }
+
+  /// 4 sec por por check: baje ashe kintu position egoy na (silent / freeze) kina.
+  void _tick() {
+    if (current == null || _resolving || _recovering) return;
+    // Volume atke chhoto thakle (duck) thik kori
+    if (player.playing && player.volume < 1.0) {
+      if (++_lowVolTicks >= 3) {
+        player.setVolume(1.0);
+        _lowVolTicks = 0;
+      }
+    } else {
+      _lowVolTicks = 0;
+    }
+    if (!player.playing) {
+      _stallSince = null;
+      return;
+    }
+    final st = player.processingState;
+    if (st == ProcessingState.completed) return;
+    final pos = player.position;
+    if (st == ProcessingState.ready && pos != _lastPos) {
+      _lastPos = pos;
+      _stallSince = null;
+      return;
+    }
+    _lastPos = pos;
+    _stallSince ??= DateTime.now();
+    final limit = (st == ProcessingState.buffering || st == ProcessingState.loading)
+        ? const Duration(seconds: 25)
+        : const Duration(seconds: 10);
+    if (DateTime.now().difference(_stallSince!) > limit) {
+      _stallSince = null;
+      _recover('stalled in ${st.name}');
     }
   }
 
@@ -349,6 +478,8 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _sub.cancel();
+    _errSub.cancel();
+    _watch?.cancel();
     _sleepTimer?.cancel();
     player.dispose();
     scheme.dispose();

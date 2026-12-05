@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/track.dart';
 import '../services/lyrics_service.dart';
+import 'track_menu.dart' show toast;
 
 /// Live (synced) lyrics — gaan er sathe sathe line highlight hoy, tap korle oi jaygay jay.
 class LyricsView extends StatefulWidget {
@@ -25,10 +26,14 @@ class _LyricsViewState extends State<LyricsView> {
   int _active = -1;
   DateTime _userScrolledAt = DateTime.fromMillisecondsSinceEpoch(0);
   int _load = 0;
+  int _shiftMs = 0; // per-song sync adjust
+  late Stream<Duration> _pos;
 
   @override
   void initState() {
     super.initState();
+    _pos = widget.player.createPositionStream(
+        minPeriod: const Duration(milliseconds: 60), maxPeriod: const Duration(milliseconds: 120));
     _fetch();
   }
 
@@ -47,8 +52,10 @@ class _LyricsViewState extends State<LyricsView> {
     });
     try {
       final l = await LyricsService.fetch(widget.track);
+      final shift = await LyricsService.offsetFor(widget.track.id);
       if (!mounted || id != _load) return;
       setState(() {
+        _shiftMs = shift != 0 ? shift : (l?.offsetMs ?? 0);
         _lyrics = l;
         _keys = [for (var i = 0; i < (l?.synced.length ?? 0); i++) GlobalKey()];
         _status = l == null ? _Status.notFound : _Status.ready;
@@ -59,9 +66,21 @@ class _LyricsViewState extends State<LyricsView> {
     }
   }
 
+  void _syncTo(int i, List<LyricLine> lines) {
+    final pos = widget.player.position;
+    final shift = (pos.inMilliseconds + 300 - lines[i].time.inMilliseconds).clamp(-90000, 90000);
+    setState(() {
+      _shiftMs = shift;
+      _active = -1;
+    });
+    LyricsService.setOffset(widget.track.id, shift);
+    HapticFeedback.mediumImpact();
+    toast(ScaffoldMessenger.of(context), 'Lyrics synced for this song');
+  }
+
   void _follow(Duration pos, List<LyricLine> lines) {
     var idx = -1;
-    final p = pos + const Duration(milliseconds: 250);
+    final p = pos - Duration(milliseconds: _shiftMs) + const Duration(milliseconds: 300);
     for (var i = 0; i < lines.length; i++) {
       if (lines[i].time <= p) {
         idx = i;
@@ -126,13 +145,13 @@ class _LyricsViewState extends State<LyricsView> {
     }
 
     final lines = l.synced;
-    return NotificationListener<ScrollStartNotification>(
+    final view = NotificationListener<ScrollStartNotification>(
       onNotification: (n) {
         if (n.dragDetails != null) _userScrolledAt = DateTime.now();
         return false;
       },
       child: StreamBuilder<Duration>(
-        stream: widget.player.positionStream,
+        stream: _pos,
         builder: (context, snap) {
           _follow(snap.data ?? Duration.zero, lines);
           return ShaderMask(
@@ -153,9 +172,11 @@ class _LyricsViewState extends State<LyricsView> {
                     GestureDetector(
                       key: _keys[i],
                       behavior: HitTestBehavior.opaque,
+                      // Line ta dhore rakho = "ekhon ei line ta-i gaiche" — oi gaan er sync save hoy
+                      onLongPress: () => _syncTo(i, lines),
                       onTap: () {
                         HapticFeedback.selectionClick();
-                        widget.player.seek(lines[i].time);
+                        widget.player.seek(lines[i].time + Duration(milliseconds: _shiftMs));
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 9),
@@ -180,5 +201,7 @@ class _LyricsViewState extends State<LyricsView> {
         },
       ),
     );
+
+    return view;
   }
 }

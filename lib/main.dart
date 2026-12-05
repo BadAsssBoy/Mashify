@@ -1,9 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'dart:async';
-import 'dart:io' show Platform;
-
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:audio_service/audio_service.dart';
 
 import 'core/theme.dart';
@@ -41,19 +37,6 @@ Future<void> main() async {
     ),
   );
   runApp(MashifyApp(controller: controller, library: library));
-  unawaited(_offerHomeShortcut());
-}
-
-/// Prothom bar khulle home screen e Mashify icon add korar prompt (Android).
-Future<void> _offerHomeShortcut() async {
-  if (!Platform.isAndroid) return;
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('mashify_pin_asked') ?? false) return;
-    await Future<void>.delayed(const Duration(seconds: 3));
-    await prefs.setBool('mashify_pin_asked', true);
-    await const MethodChannel('sur/newpipe').invokeMethod('pinShortcut');
-  } catch (_) {}
 }
 
 class MashifyApp extends StatelessWidget {

@@ -54,7 +54,7 @@ class LibraryController extends ChangeNotifier {
     try {
       prefs = await SharedPreferences.getInstance();
     } catch (e) {
-      debugPrint('[Sur] prefs unavailable: $e');
+      debugPrint('[Mashify] prefs unavailable: $e');
     }
     final c = LibraryController._(prefs);
     try {
@@ -67,7 +67,7 @@ class LibraryController extends ChangeNotifier {
         c.searches.addAll([for (final q in (j['searches'] as List? ?? [])) q.toString()]);
       }
     } catch (e) {
-      debugPrint('[Sur] library parse failed: $e');
+      debugPrint('[Mashify] library parse failed: $e');
     }
     try {
       final raw = prefs?.getString(_homeKey);
@@ -78,7 +78,7 @@ class LibraryController extends ChangeNotifier {
         });
       }
     } catch (e) {
-      debugPrint('[Sur] home cache parse failed: $e');
+      debugPrint('[Mashify] home cache parse failed: $e');
     }
     try {
       final raw = prefs?.getString(_homeTsKey);
@@ -102,7 +102,7 @@ class LibraryController extends ChangeNotifier {
         }),
       );
     } catch (e) {
-      debugPrint('[Sur] library save failed: $e');
+      debugPrint('[Mashify] library save failed: $e');
     }
   }
 
@@ -153,7 +153,7 @@ class LibraryController extends ChangeNotifier {
         jsonEncode({for (final e in homeCache.entries) e.key: [for (final t in e.value) t.toJson()]}),
       );
     } catch (e) {
-      debugPrint('[Sur] home cache save failed: $e');
+      debugPrint('[Mashify] home cache save failed: $e');
     }
   }
 

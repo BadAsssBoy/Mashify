@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../widgets/mini_player.dart';
+import '../widgets/update_sheet.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
 import 'search_screen.dart';
@@ -15,6 +16,15 @@ class RootShell extends StatefulWidget {
 
 class _RootShellState extends State<RootShell> {
   int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // App khulle kichukkhon pore notun version ache kina dekhi
+    Future<void>.delayed(const Duration(seconds: 5), () {
+      if (mounted) checkForUpdate(context);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
