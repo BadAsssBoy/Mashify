@@ -38,14 +38,23 @@ class LyricsService {
   static final _feat = RegExp(r'\b(feat|ft|featuring)\b\.?.*$', caseSensitive: false);
   static final _lrc = RegExp(r'\[(\d+):(\d+(?:\.\d+)?)\]');
 
-  static Future<Lyrics?> fetch(Track t) async {
-    if (_cache.containsKey(t.id)) return _cache[t.id];
+  static final _inflight = <String, Future<Lyrics?>>{};
+
+  /// Gaan baja shuru hoar sathe sathe (ba age theke) chalano jay — duibar chalale ekbar-i network e jay.
+  static Future<Lyrics?> fetch(Track t) {
+    if (_cache.containsKey(t.id)) return Future.value(_cache[t.id]);
+    return _inflight[t.id] ??= _fetch(t).whenComplete(() => _inflight.remove(t.id));
+  }
+
+  static Future<Lyrics?> _fetch(Track t) async {
     Lyrics? result;
+    // Caption LRCLIB er sathe ekshathe ane — ager moto line e opekkha korte hoy na
+    final captions = _captionsRaw(t);
     try {
       result = await _lookup(t);
       if (result != null) result = await _finish(result);
       if (result != null && result.hasSynced) {
-        final off = await _captionOffset(t, result);
+        final off = await _captionOffset(t, result, captions);
         if (off != 0) {
           result = Lyrics(synced: result.synced, plain: result.plain, offsetMs: off);
         }
@@ -310,11 +319,21 @@ class LyricsService {
 
   /// Video r caption r shomoy er shathe LRC er shomoy mili'e kototuku shift dorkar ber kore (ms).
   /// Fark ta spasto na hole 0 (kichu kori na).
-  static Future<int> _captionOffset(Track t, Lyrics l) async {
+  static Future<Map<String, dynamic>?> _captionsRaw(Track t) async {
+    if (!Platform.isAndroid) return null;
+    try {
+      return await _np
+          .invokeMapMethod<String, dynamic>('captions', {'id': t.id}).timeout(const Duration(seconds: 12));
+    } catch (e) {
+      debugPrint('[Mashify] captions failed: ${e.toString().split('\n').first}');
+      return null;
+    }
+  }
+
+  static Future<int> _captionOffset(Track t, Lyrics l, Future<Map<String, dynamic>?> pending) async {
     if (!Platform.isAndroid) return 0;
     try {
-      final r = await _np
-          .invokeMapMethod<String, dynamic>('captions', {'id': t.id}).timeout(const Duration(seconds: 15));
+      final r = await pending;
       final text = r?['text'] as String?;
       if (text == null || text.isEmpty) {
         debugPrint('[Mashify] captions: none for ${t.id}');

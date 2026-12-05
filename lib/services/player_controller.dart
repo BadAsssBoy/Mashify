@@ -12,6 +12,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import '../models/track.dart';
 import 'audio_handler.dart';
 import 'library_controller.dart';
+import 'lyrics_service.dart';
 import 'yt_service.dart';
 
 enum LoopKind { off, all, one }
@@ -316,6 +317,8 @@ class PlayerController extends ChangeNotifier {
         player.setSpeed(_speed);
         library.addRecent(v);
         _prefetchNext(token);
+        // Lyrics age theke ready — Lyrics tab khulle sathe sathe dekhabe
+        unawaited(LyricsService.fetch(v).then<void>((_) {}, onError: (_) {}));
       }
     } catch (e) {
       debugPrint('[Mashify] play error: $e');
@@ -422,7 +425,10 @@ class PlayerController extends ChangeNotifier {
     Future<void>.delayed(const Duration(seconds: 2), () {
       if (token != _token) return;
       final n = _index + 1 < _queue.length ? _index + 1 : (_repeat == LoopKind.all ? 0 : -1);
-      if (n >= 0 && n < _queue.length) yt.prefetch(_queue[n].id);
+      if (n >= 0 && n < _queue.length) {
+        yt.prefetch(_queue[n].id);
+        unawaited(LyricsService.fetch(_queue[n]).then<void>((_) {}, onError: (_) {}));
+      }
       // tar porer gaan-o (ektu pore), jate skip korleo druto baje
       Future<void>.delayed(const Duration(seconds: 6), () {
         if (token != _token) return;
