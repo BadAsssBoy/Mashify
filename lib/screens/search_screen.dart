@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import '../widgets/glass.dart';
 import 'package:flutter/services.dart';
 
 import '../services/library_controller.dart';
@@ -157,35 +158,70 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
                 padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
                 child: Row(
                   children: [
-                    Expanded(child: Text('Recent searches', style: tt.titleMedium)),
+                    Expanded(
+                        child: Text('Recent',
+                            style: tt.titleLarge?.copyWith(fontWeight: FontWeight.w800))),
                     TextButton(onPressed: lib.clearSearches, child: const Text('Clear all')),
                   ],
                 ),
               ),
             ),
-            SliverList.builder(
-              itemCount: hist.length,
-              itemBuilder: (context, i) => ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.only(left: 20, right: 8),
-                leading: Icon(Icons.history_rounded, color: cs.onSurfaceVariant),
-                title: Text(hist[i], maxLines: 1, overflow: TextOverflow.ellipsis),
-                trailing: IconButton(
-                  icon: Icon(Icons.close_rounded, size: 20, color: cs.onSurfaceVariant),
-                  onPressed: () => lib.removeSearch(hist[i]),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final h in hist)
+                      Pressable(
+                        scale: 0.95,
+                        onTap: () => _setQuery(h),
+                        child: Container(
+                          padding: const EdgeInsets.only(left: 12, right: 4, top: 4, bottom: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.history_rounded, size: 16, color: cs.onSurfaceVariant),
+                              const SizedBox(width: 6),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 150),
+                                child: Text(h,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                              ),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => lib.removeSearch(h),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Icon(Icons.close_rounded, size: 16, color: cs.onSurfaceVariant),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                onTap: () => _setQuery(hist[i]),
               ),
             ),
           ],
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-              child: Text('Browse all', style: tt.titleMedium),
+              child: Text('Browse all',
+                  style: tt.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.paddingOf(context).bottom),
             sliver: SliverGrid.builder(
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
@@ -203,18 +239,42 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
                     _setQuery(query);
                   },
                   child: Container(
-                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [color, Color.lerp(color, Colors.black, 0.45)!],
+                        colors: [color, Color.lerp(color, Colors.black, 0.5)!],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
-                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+                      borderRadius: BorderRadius.circular(24),
                     ),
-                    alignment: Alignment.topLeft,
-                    child: Text(label,
-                        style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w800, color: Colors.white)),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          right: -22,
+                          bottom: -30,
+                          child: Container(
+                            width: 90,
+                            height: 90,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 16,
+                          top: 14,
+                          right: 16,
+                          child: Text(label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tt.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -0.3)),
+                        ),
+                      ],
+                    ),
                   ),
                 );
               },
@@ -263,7 +323,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
                     padding: EdgeInsets.symmetric(vertical: 24),
                     child: Center(child: CircularProgressIndicator.adaptive()),
                   )
-                : const SizedBox(height: 24);
+                : SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom);
           }
           final v = items[idx];
           return TrackTile(
@@ -288,21 +348,20 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text('Search', style: tt.headlineSmall),
+                child: Text('Search',
+                    style: tt.displaySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -1)),
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Container(
-                height: 54,
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(18),
-                ),
+              child: GlassPanel(
+                radius: 30,
+                child: SizedBox(
+                height: 58,
                 child: Row(
                   children: [
                     const SizedBox(width: 16),
-                    Icon(Icons.search_rounded, color: cs.onSurfaceVariant),
+                    Icon(Icons.search_rounded, color: Colors.white.withValues(alpha: 0.8), size: 24),
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextField(
@@ -319,7 +378,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
                         },
                         cursorColor: cs.primary,
                         decoration: InputDecoration(
-                          hintText: 'Songs, artists, albums',
+                          hintText: 'Songs, artists, podcasts…',
                           hintStyle: TextStyle(color: cs.onSurfaceVariant),
                           border: InputBorder.none,
                           isCollapsed: true,
@@ -337,6 +396,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
                     else
                       const SizedBox(width: 12),
                   ],
+                ),
                 ),
               ),
             ),

@@ -38,7 +38,10 @@ fi
 if ! grep -q REQUEST_INSTALL_PACKAGES "$M"; then
   perl -0pi -e 's#(<application)#<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    $1#' "$M"
 fi
-echo "✅ AndroidManifest (update installer)"
+if ! grep -q REQUEST_IGNORE_BATTERY_OPTIMIZATIONS "$M"; then
+  perl -0pi -e 's#(<application)#<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>\n    $1#' "$M"
+fi
+echo "✅ AndroidManifest (update installer + battery)"
 
 # ---------- Gradle ----------
 MARK="// ---- Sur: NewPipe Extractor ----"

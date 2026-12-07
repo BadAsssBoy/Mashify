@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../widgets/glass.dart';
 
 import '../core/utils.dart';
 import '../models/track.dart';
@@ -35,17 +36,27 @@ class LibraryScreen extends StatelessWidget {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.only(bottom: 24),
+          padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
               child: Row(
                 children: [
-                  Expanded(child: Text('Your Library', style: tt.headlineSmall)),
-                  IconButton.filledTonal(
-                    tooltip: 'New playlist',
-                    onPressed: () => _create(context),
-                    icon: const Icon(Icons.add_rounded),
+                  Expanded(
+                    child: Text('Your Library',
+                        style: tt.displaySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -1)),
+                  ),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _create(context),
+                    child: const GlassPanel(
+                      radius: 26,
+                      child: SizedBox(
+                        width: 52,
+                        height: 52,
+                        child: Center(child: Icon(Icons.add_rounded, size: 28)),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -68,8 +79,21 @@ class LibraryScreen extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(24, 32, 24, 0),
                 child: Column(
                   children: [
-                    Icon(Icons.queue_music_rounded, size: 48, color: cs.onSurfaceVariant),
-                    const SizedBox(height: 12),
+                    Container(
+                      width: 84,
+                      height: 84,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [cs.primary.withValues(alpha: 0.5), const Color(0xFF3B2DB5).withValues(alpha: 0.5)],
+                        ),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+                      ),
+                      child: const Icon(Icons.queue_music_rounded, size: 40),
+                    ),
+                    const SizedBox(height: 16),
                     Text('Create your first playlist',
                         style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                     const SizedBox(height: 6),
@@ -113,11 +137,24 @@ class _Row extends StatelessWidget {
     return Pressable(
       scale: 0.98,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Colors.white.withValues(alpha: 0.12),
+              Colors.white.withValues(alpha: 0.04),
+            ],
+          ),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+          borderRadius: BorderRadius.circular(26),
+        ),
         child: Row(
           children: [
-            SizedBox(width: 60, height: 60, child: cover),
+            SizedBox(width: 64, height: 64, child: cover),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -126,13 +163,25 @@ class _Row extends StatelessWidget {
                   Text(title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 3),
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
                   Text(subtitle, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.08),
+              ),
+              child: Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(width: 2),
           ],
         ),
       ),
@@ -150,7 +199,7 @@ class _IconCover extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(18),
         gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
       ),
       child: Icon(icon, color: Colors.white),
@@ -171,6 +220,6 @@ class _PlaylistCover extends StatelessWidget {
           icon: Icons.queue_music_rounded,
           colors: [Theme.of(context).colorScheme.surfaceContainerHighest, const Color(0xFF1E1E28)]);
     }
-    return Artwork(url: tracks.first.thumb, radius: 12);
+    return Artwork(url: tracks.first.thumb, radius: 18);
   }
 }

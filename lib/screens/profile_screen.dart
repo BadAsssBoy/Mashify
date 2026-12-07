@@ -1,231 +1,432 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import '../widgets/glass.dart';
 
-import '../core/utils.dart';
-import '../services/library_controller.dart';
 import '../services/update_service.dart';
 import '../widgets/track_menu.dart' show toast;
 import '../widgets/update_sheet.dart';
 
-/// Profile — Mashify logo, ekdom Spotify er settings page er moto: section + shada row.
+/// Profile — shudhu Update ar About. Boro typography, soft gradient, staggered entrance,
+/// press korle card chhoto hoy (Spotify er moto).
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   static const _repoUrl = 'https://github.com/BadAsssBoy/Mashify';
 
-  Future<bool> _confirm(BuildContext context, String title, String body, String action) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          // upore soft rong er wash
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 380,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [cs.primary.withValues(alpha: 0.38), cs.primary.withValues(alpha: 0)],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            bottom: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 36, 20, 32),
+              children: [
+                const _Header(),
+                const SizedBox(height: 36),
+                const _Reveal(delay: 200, child: _UpdateCard()),
+                const SizedBox(height: 12),
+                _Reveal(
+                  delay: 280,
+                  child: _MenuCard(
+                    icon: Icons.info_outline_rounded,
+                    title: 'About Mashify',
+                    subtitle: 'Version, disclaimer and source',
+                    onTap: () => _showAbout(context),
+                  ),
+                ),
+                const SizedBox(height: 40),
+                _Reveal(
+                  delay: 340,
+                  child: Text(
+                    'Made for personal use',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.7), fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
-    return ok ?? false;
   }
 
-  Future<void> _about(BuildContext context) async {
+  static Future<void> _showAbout(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
     final v = await UpdateService.currentVersion();
     if (!context.mounted) return;
-    await showDialog<void>(
+    await showGlassSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('About Mashify'),
-        content: Text('Mashify v$v\n\n'
-            'An audio-only music player built with Flutter.\n\n'
-            'For educational use only. Not affiliated with YouTube or Google.'),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
-      ),
+      isScrollControlled: true,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        final tt = Theme.of(ctx).textTheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Image.asset('assets/icon/icon.png', width: 72, height: 72),
+                ),
+                const SizedBox(height: 14),
+                Text('Mashify',
+                    style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -0.5)),
+                const SizedBox(height: 2),
+                Text('Version $v', style: TextStyle(color: cs.onSurfaceVariant)),
+                const SizedBox(height: 18),
+                Text(
+                  'An audio-only music player built with Flutter.',
+                  textAlign: TextAlign.center,
+                  style: tt.bodyLarge,
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    'For educational use only. Not affiliated with YouTube or Google.',
+                    textAlign: TextAlign.center,
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    onPressed: () async {
+                      await Clipboard.setData(const ClipboardData(text: _repoUrl));
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      toast(messenger, 'GitHub link copied');
+                    },
+                    icon: const Icon(Icons.link_rounded),
+                    label: const Text('Copy GitHub link'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
+  }
+}
+
+/// Logo + nam + version chip
+class _Header extends StatelessWidget {
+  const _Header();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.6, end: 1),
+          duration: const Duration(milliseconds: 700),
+          curve: Curves.elasticOut,
+          builder: (_, v, child) => Transform.scale(scale: v, child: child),
+          child: Container(
+            width: 124,
+            height: 124,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(34),
+              boxShadow: [
+                BoxShadow(color: cs.primary.withValues(alpha: 0.45), blurRadius: 44, offset: const Offset(0, 14)),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(34),
+              child: Image.asset('assets/icon/icon.png', fit: BoxFit.cover),
+            ),
+          ),
+        ),
+        const SizedBox(height: 22),
+        _Reveal(
+          delay: 80,
+          child: Text(
+            'Mashify',
+            style: Theme.of(context)
+                .textTheme
+                .displaySmall
+                ?.copyWith(fontWeight: FontWeight.w900, letterSpacing: -1.2, height: 1),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _Reveal(
+          delay: 140,
+          child: FutureBuilder<String>(
+            future: UpdateService.currentVersion(),
+            builder: (_, snap) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                'v${snap.data ?? ''}  ·  Personal use',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: cs.onSurface.withValues(alpha: 0.85)),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+enum _UpState { idle, checking, upToDate, available, error }
+
+/// "Check for updates" — nijer status nijei dekhay, notun version thakle sheet kholay.
+class _UpdateCard extends StatefulWidget {
+  const _UpdateCard();
+
+  @override
+  State<_UpdateCard> createState() => _UpdateCardState();
+}
+
+class _UpdateCardState extends State<_UpdateCard> with SingleTickerProviderStateMixin {
+  late final AnimationController _spin =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+  _UpState _state = _UpState.idle;
+  UpdateInfo? _info;
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  String get _subtitle {
+    switch (_state) {
+      case _UpState.idle:
+        return 'Look for a newer version';
+      case _UpState.checking:
+        return 'Checking…';
+      case _UpState.upToDate:
+        return 'You\'re on the latest version';
+      case _UpState.available:
+        return 'Version ${_info?.version} is available';
+      case _UpState.error:
+        return 'Couldn\'t check — tap to retry';
+    }
+  }
+
+  Future<void> _tap() async {
+    if (_state == _UpState.checking) return;
+    if (_state == _UpState.available && _info != null) {
+      await showUpdateSheet(context, _info!);
+      return;
+    }
+    setState(() => _state = _UpState.checking);
+    _spin.repeat();
+    UpdateInfo? info;
+    var failed = false;
+    try {
+      // kombesh 700ms — jate animation ta dekha jay
+      final results = await Future.wait<Object?>([
+        UpdateService.check(),
+        Future<void>.delayed(const Duration(milliseconds: 700)),
+      ]);
+      info = results.first as UpdateInfo?;
+    } catch (_) {
+      failed = true;
+    }
+    _spin.stop();
+    _spin.reset();
+    if (!mounted) return;
+    setState(() {
+      _info = info;
+      _state = failed ? _UpState.error : (info == null ? _UpState.upToDate : _UpState.available);
+    });
+    if (info != null) await showUpdateSheet(context, info);
   }
 
   @override
   Widget build(BuildContext context) {
-    final lib = LibraryScope.of(context);
     final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final messenger = ScaffoldMessenger.of(context);
-
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 32),
-          children: [
-            // ---- Header ----
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 8),
-              child: Column(
-                children: [
-                  Container(
-                    width: 112,
-                    height: 112,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(color: cs.primary.withValues(alpha: 0.35), blurRadius: 36, spreadRadius: 2),
-                      ],
-                    ),
-                    child: ClipOval(child: Image.asset('assets/icon/icon.png', fit: BoxFit.cover)),
-                  ),
-                  const SizedBox(height: 16),
-                  Text('Mashify', style: tt.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 4),
-                  FutureBuilder<String>(
-                    future: UpdateService.currentVersion(),
-                    builder: (_, snap) => Text(
-                      'Personal use · v${snap.data ?? ''}',
-                      style: TextStyle(color: cs.onSurfaceVariant),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // ---- Stats ----
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 4),
-              child: Row(
-                children: [
-                  _Stat(value: lib.liked.length, label: 'Liked'),
-                  _Stat(value: lib.playlists.length, label: 'Playlists'),
-                  _Stat(value: lib.recents.length, label: 'Recent'),
-                ],
-              ),
-            ),
-
-            // ---- Updates ----
-            const _Header('Updates'),
-            FutureBuilder<String>(
-              future: UpdateService.currentVersion(),
-              builder: (_, snap) => _Row(
-                title: 'Check for updates',
-                subtitle: 'Mashify v${snap.data ?? ''}',
-                onTap: () => checkForUpdate(context, manual: true),
-              ),
-            ),
-
-            // ---- Data ----
-            const _Header('Your data'),
-            _Row(
-              title: 'Clear recently played',
-              subtitle: plural(lib.recents.length, 'song'),
-              onTap: () async {
-                if (lib.recents.isEmpty) return toast(messenger, 'Nothing to clear');
-                if (await _confirm(context, 'Clear recently played?', 'This removes your listening history.', 'Clear')) {
-                  lib.clearRecents();
-                  toast(messenger, 'Recently played cleared');
-                }
-              },
-            ),
-            _Row(
-              title: 'Clear search history',
-              subtitle: plural(lib.searches.length, 'search', 'searches'),
-              onTap: () async {
-                if (lib.searches.isEmpty) return toast(messenger, 'Nothing to clear');
-                if (await _confirm(context, 'Clear search history?', 'Your recent searches will be removed.', 'Clear')) {
-                  lib.clearSearches();
-                  toast(messenger, 'Search history cleared');
-                }
-              },
-            ),
-            _Row(
-              title: 'Refresh Home',
-              subtitle: 'Reload recommendations next time you open Home',
-              onTap: () {
-                lib.clearHomeCache();
-                toast(messenger, 'Home will refresh next time you open the app');
-              },
-            ),
-
-            // ---- About ----
-            const _Header('About'),
-            _Row(title: 'About Mashify', subtitle: 'Version, disclaimer', onTap: () => _about(context)),
-            _Row(
-              title: 'Source code',
-              subtitle: 'github.com/BadAsssBoy/Mashify',
-              onTap: () async {
-                await Clipboard.setData(const ClipboardData(text: _repoUrl));
-                toast(messenger, 'Link copied');
-              },
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 0),
-              child: Text(
-                'For educational use only. Not affiliated with YouTube or Google.',
-                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ),
-          ],
-        ),
+    final available = _state == _UpState.available;
+    return _MenuCard(
+      icon: Icons.system_update_rounded,
+      iconWidget: RotationTransition(
+        turns: _spin,
+        child: Icon(_state == _UpState.checking ? Icons.sync_rounded : Icons.system_update_rounded,
+            color: available ? cs.onPrimary : cs.onSurface),
       ),
+      title: 'Check for updates',
+      subtitle: _subtitle,
+      highlight: available,
+      onTap: _tap,
     );
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header(this.text);
+/// Spotify er moto boro rounded card — press korle chhoto hoy, rong ektu ujjol hoy.
+class _MenuCard extends StatefulWidget {
+  const _MenuCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.iconWidget,
+    this.highlight = false,
+  });
 
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 32, 24, 6),
-        child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-      );
-}
-
-/// Spotify settings er moto row: boro title + chhoto grey subtitle, kono box/icon nei.
-class _Row extends StatelessWidget {
-  const _Row({required this.title, required this.subtitle, required this.onTap});
-
+  final IconData icon;
+  final Widget? iconWidget;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final bool highlight;
+
+  @override
+  State<_MenuCard> createState() => _MenuCardState();
+}
+
+class _MenuCardState extends State<_MenuCard> {
+  bool _down = false;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    return InkWell(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) => setState(() => _down = false),
       onTap: () {
         HapticFeedback.selectionClick();
-        onTap();
+        widget.onTap();
       },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: tt.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 2),
-            Text(subtitle, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-          ],
+      child: AnimatedScale(
+        scale: _down ? 0.97 : 1,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withValues(alpha: _down ? 0.20 : 0.13),
+                Colors.white.withValues(alpha: _down ? 0.09 : 0.04),
+              ],
+            ),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 250),
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: widget.highlight ? cs.primary : Colors.white.withValues(alpha: 0.08),
+                ),
+                child: Center(child: widget.iconWidget ?? Icon(widget.icon, color: cs.onSurface)),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.title,
+                        style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.2)),
+                    const SizedBox(height: 3),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
+                      child: Text(
+                        widget.subtitle,
+                        key: ValueKey(widget.subtitle),
+                        style: tt.bodySmall?.copyWith(
+                            color: widget.highlight ? cs.primary : cs.onSurfaceVariant),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label});
+/// Niche theke halka fade + slide diye ashe (staggered).
+class _Reveal extends StatefulWidget {
+  const _Reveal({required this.child, this.delay = 0});
 
-  final int value;
-  final String label;
+  final Widget child;
+  final int delay; // ms
+
+  @override
+  State<_Reveal> createState() => _RevealState();
+}
+
+class _RevealState extends State<_Reveal> {
+  bool _shown = false;
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _t = Timer(Duration(milliseconds: widget.delay), () {
+      if (mounted) setState(() => _shown = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Expanded(
-      child: Column(
-        children: [
-          Text('$value', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 2),
-          Text(label, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
-        ],
+    return AnimatedSlide(
+      offset: _shown ? Offset.zero : const Offset(0, 0.12),
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.easeOutCubic,
+      child: AnimatedOpacity(
+        opacity: _shown ? 1 : 0,
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeOut,
+        child: widget.child,
       ),
     );
   }

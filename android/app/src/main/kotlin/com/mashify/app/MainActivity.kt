@@ -1,6 +1,8 @@
 package com.mashify.app
 
+import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -45,6 +47,21 @@ class MainActivity : AudioServiceActivity() {
                             result.success(packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0")
                         } catch (e: Throwable) {
                             result.success("0.0.0")
+                        }
+                    }
+                    "isIgnoringBattery" -> result.success(
+                        (getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+                    )
+                    "requestIgnoreBattery" -> {
+                        // Background e gaan bondho na howar jonno "always allow" er system dialog
+                        try {
+                            startActivity(
+                                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                            result.success(true)
+                        } catch (e: Throwable) {
+                            result.success(false)
                         }
                     }
                     "cacheDir" -> result.success(cacheDir.absolutePath)

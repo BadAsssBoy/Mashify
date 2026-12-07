@@ -6,6 +6,9 @@ class AppTheme {
   static const seed = Color(0xFF8B6CFF);
   static const background = Color(0xFF0A0A0F);
 
+  /// Spotify er font er sabcheye kachakachi free font (Figtree). setup_font.sh diye boshe.
+  static const appFont = 'Figtree';
+
   static bool get isIOS => defaultTargetPlatform == TargetPlatform.iOS;
 
   static ThemeData dark([ColorScheme? dynamicScheme]) {
@@ -24,10 +27,11 @@ class AppTheme {
 
     final text = Typography.material2021(platform: defaultTargetPlatform)
         .white
-        .apply(bodyColor: cs.onSurface, displayColor: cs.onSurface);
+        .apply(bodyColor: cs.onSurface, displayColor: cs.onSurface, fontFamily: appFont);
 
     return ThemeData(
       useMaterial3: true,
+      fontFamily: appFont,
       brightness: Brightness.dark,
       colorScheme: cs,
       scaffoldBackgroundColor: background,

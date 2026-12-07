@@ -1,4 +1,3 @@
-import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 import '../screens/now_playing_screen.dart';
 import '../services/player_controller.dart';
 import 'common.dart';
+import 'glass.dart';
 
 /// Niche bhese thaka frosted-glass mini player.
 class MiniPlayer extends StatelessWidget {
@@ -27,25 +27,14 @@ class MiniPlayer extends StatelessWidget {
       ),
       child: v == null
           ? const SizedBox.shrink()
-          : GestureDetector(
+          : _MiniTap(
               key: const ValueKey('mini'),
-              onTap: () => NowPlayingScreen.open(context),
-              onVerticalDragEnd: (d) {
-                if ((d.primaryVelocity ?? 0) < -250) NowPlayingScreen.open(context);
-              },
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Color.alphaBlend(
-                        cs.primary.withValues(alpha: 0.12),
-                        cs.surfaceContainerHigh.withValues(alpha: 0.78),
-                      ),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
-                    ),
+              onOpen: () => NowPlayingScreen.open(context),
+              child: GlassPanel(
+                radius: 26,
+                tint: Color.alphaBlend(cs.primary.withValues(alpha: 0.10), const Color(0xFF12121A)),
+                child: Padding(
+                  padding: EdgeInsets.zero,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -107,7 +96,6 @@ class MiniPlayer extends StatelessWidget {
                       ],
                     ),
                   ),
-                ),
               ),
             ),
     );
@@ -148,6 +136,53 @@ class _PlayButton extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// Tap + swipe-up duita-i arena chhara (Listener) — tai tap kokhono hariye jay na.
+class _MiniTap extends StatefulWidget {
+  const _MiniTap({super.key, required this.onOpen, required this.child});
+
+  final VoidCallback onOpen;
+  final Widget child;
+
+  @override
+  State<_MiniTap> createState() => _MiniTapState();
+}
+
+class _MiniTapState extends State<_MiniTap> {
+  Offset? _down;
+  DateTime _last = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _open() {
+    final now = DateTime.now();
+    if (now.difference(_last) < const Duration(milliseconds: 600)) return;
+    _last = now;
+    widget.onOpen();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) => _down = e.position,
+      onPointerCancel: (_) => _down = null,
+      onPointerUp: (e) {
+        final d = _down;
+        _down = null;
+        if (d == null) return;
+        final dx = (e.position.dx - d.dx).abs();
+        final dy = e.position.dy - d.dy;
+        if (dy < -40 && dy.abs() > dx) {
+          _open(); // swipe up
+        }
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _open,
+        child: widget.child,
+      ),
     );
   }
 }

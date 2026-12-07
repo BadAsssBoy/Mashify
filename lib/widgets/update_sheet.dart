@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'glass.dart';
 
 import '../services/update_service.dart';
 import 'track_menu.dart' show toast;
@@ -21,12 +22,15 @@ Future<void> checkForUpdate(BuildContext context, {bool manual = false}) async {
     if (manual) toast(messenger, 'Mashify is up to date');
     return;
   }
-  final found = info;
-  await showModalBottomSheet<void>(
+  await showUpdateSheet(context, info);
+}
+
+/// Notun version er sheet (Version, notes, Later / Update).
+Future<void> showUpdateSheet(BuildContext context, UpdateInfo info) {
+  return showGlassSheet<void>(
     context: context,
     isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => _UpdateSheet(info: found),
+    builder: (_) => _UpdateSheet(info: info),
   );
 }
 

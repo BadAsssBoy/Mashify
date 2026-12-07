@@ -1,7 +1,7 @@
 name: yt_audio_player
 description: Mashify — personal YouTube audio-only player (not for store distribution).
 publish_to: "none"
-version: 1.4.2+9
+version: 1.5.0+10
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
@@ -16,6 +16,7 @@ dependencies:
   youtube_explode_dart: ^3.1.0     # search + audio stream URL
   just_audio: ^0.9.42              # audio playback
   audio_service: ^0.18.15          # background play + lock screen / notification
+  liquid_glass_renderer: ^1.0.0-dev.3
 
 dev_dependencies:
   flutter_test:
@@ -25,6 +26,21 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/Figtree_400Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Figtree_500Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Figtree_600SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Figtree_700Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Figtree_800ExtraBold.ttf
+          weight: 800
+        - asset: assets/fonts/Figtree_900Black.ttf
+          weight: 900
   assets:
     - assets/icon/icon.png
 

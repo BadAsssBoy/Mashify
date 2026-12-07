@@ -1,13 +1,26 @@
-## Mashify v1.4.2
+## What's new in 1.5.0
 
-### What's new
-- **New Profile tab** with the Mashify logo: your stats (liked songs, playlists, recently played), update check, data cleanup and About, laid out like Spotify's settings page
-- **Check for updates** now lives in the Profile tab
-- **More reliable update check:** if GitHub's API is rate-limited on your network, Mashify now falls back to another route, and shows the reason when it can't check
-- New options to clear recently played, clear search history and refresh Home
-- Lyrics load together with the music, so the Lyrics tab opens instantly
+### New
+- Apple-style Liquid Glass UI: floating nav bar and mini player with real refraction, plus a sliding glass lens when you switch tabs
+- Glass bottom sheets, dialogs, playlist menu and toast messages
+- Colorful ambient background so the glass has something to bend, on every tab
+- Player: RGB rainbow loading border around the album art that fills as the song plays
+- Home: "Liked Songs" and "Recently played" are now dark pills with an animated RGB border
+- Home: glass search button
+- Redesigned Search page: glass search box, recent searches as chips, new Browse all cards
+- Redesigned Library page: card-style rows, glass "+" button, new empty state
+- New font: Figtree (closest free match to Spotify's look) across the whole app
+- Modern nav icons (Home, Library) and a "Mashify" profile tab with in-app update and About
+- Playlist "..." menu is now a glass popup
 
-### Install
-Open Mashify and tap Update when asked, or download `Mashify-1.4.2.apk` below.
+### Fixed
+- Tapping the mini player or nav bar no longer plays a song hidden behind it
+- Mini player tap and swipe-up to open the player is now reliable (no more missed taps)
+- Smoother Home scrolling (lighter quick-pick cards)
+- Lyrics: better matching, sync fixes and auto-sync, non-Bengali songs shown in English letters
+- Music no longer stops or goes silent in the background (auto-recovery, battery exemption prompt)
+- Music stops when the app is swiped away; notification has previous/next controls
+- Faster song start and fewer Google throttling / loading problems
+- In-app updater: more reliable update check
 
-> ⚠️ For educational use only. Not affiliated with YouTube or Google.
+For educational use only.

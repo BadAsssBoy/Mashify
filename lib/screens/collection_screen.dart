@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../widgets/glass.dart';
 import 'package:flutter/services.dart';
 
 import '../core/utils.dart';
@@ -71,16 +72,23 @@ class CollectionScreen extends StatelessWidget {
             backgroundColor: Colors.transparent,
             actions: [
               if (kind == CollectionKind.playlist && pl != null)
-                PopupMenuButton<String>(
-                  onSelected: (v) async {
+                IconButton(
+                  icon: const Icon(Icons.more_vert_rounded),
+                  onPressed: () async {
+                    final v = await showGlassMenu<String>(context, const [
+                      GlassMenuItem('rename', 'Rename', Icons.edit_rounded),
+                      GlassMenuItem('delete', 'Delete playlist', Icons.delete_outline_rounded, danger: true),
+                    ]);
                     if (v == 'rename') {
+                      if (!context.mounted) return;
                       final name = await promptText(context,
                           title: 'Rename playlist', initial: pl.name, hint: 'Playlist name');
                       if (name != null) lib.renamePlaylist(pl.id, name);
                     } else if (v == 'delete') {
+                      if (!context.mounted) return;
                       final ok = await showDialog<bool>(
                         context: context,
-                        builder: (ctx) => AlertDialog(
+                        builder: (ctx) => GlassDialog(
                           title: const Text('Delete playlist?'),
                           content: Text('"${pl.name}" will be removed. Your songs stay in Liked Songs.'),
                           actions: [
@@ -94,10 +102,6 @@ class CollectionScreen extends StatelessWidget {
                       if (ok == true) lib.deletePlaylist(pl.id);
                     }
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'rename', child: Text('Rename')),
-                    PopupMenuItem(value: 'delete', child: Text('Delete playlist')),
-                  ],
                 ),
               if (kind == CollectionKind.recents && tracks.isNotEmpty)
                 IconButton(

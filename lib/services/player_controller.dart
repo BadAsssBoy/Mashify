@@ -4,6 +4,8 @@ import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:audio_service/audio_service.dart' show MediaItem;
@@ -317,6 +319,7 @@ class PlayerController extends ChangeNotifier {
         player.setSpeed(_speed);
         library.addRecent(v);
         _prefetchNext(token);
+        unawaited(_askBatteryOnce());
         // Lyrics age theke ready — Lyrics tab khulle sathe sathe dekhabe
         unawaited(LyricsService.fetch(v).then<void>((_) {}, onError: (_) {}));
       }
@@ -330,6 +333,23 @@ class PlayerController extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Prothom gaan baja holei ekbar — Android ke bolo Mashify ke background e cholte dao.
+  Future<void> _askBatteryOnce() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool('mashify_battery_asked') ?? false) return;
+      const ch = MethodChannel('sur/newpipe');
+      if (await ch.invokeMethod<bool>('isIgnoringBattery') ?? false) {
+        await prefs.setBool('mashify_battery_asked', true);
+        return;
+      }
+      await prefs.setBool('mashify_battery_asked', true);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      await ch.invokeMethod('requestIgnoreBattery');
+    } catch (_) {}
   }
 
   // ---------- Auto recovery (mute / atke jawa / ague shesh hoye jawa) ----------
@@ -358,8 +378,9 @@ class PlayerController extends ChangeNotifier {
     if (v == null || _resolving || _recovering) return;
     if (DateTime.now().difference(_lastRecoverAt) > const Duration(minutes: 3)) _recoverCount = 0;
     if (_recoverCount >= 3) {
-      debugPrint('[Mashify] recover: giving up ($why)');
-      return;
+      // Net nei hole 30s por por abar try kori (background e thakleo)
+      if (DateTime.now().difference(_lastRecoverAt) < const Duration(seconds: 30)) return;
+      _recoverCount = 2;
     }
     _recoverCount++;
     _lastRecoverAt = DateTime.now();

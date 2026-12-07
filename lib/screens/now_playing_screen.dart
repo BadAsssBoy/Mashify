@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
+import '../widgets/glass.dart';
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -155,7 +156,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                       ),
                                     ],
                                   ),
-                                  child: GestureDetector(
+                                  child: _RgbProgressFrame(
+                                    player: c.player,
+                                    radius: 28,
+                                    child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onDoubleTap: () => _doubleTapLike(v),
                                     child: Stack(
@@ -184,6 +188,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                         ),
                                       ],
                                     ),
+                                  ),
                                   ),
                                 ),
                               );
@@ -289,7 +294,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   // ---------- Sheets ----------
   void _showSleep(BuildContext context) {
     final c = PlayerScope.read(context);
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       builder: (sheet) => ListenableBuilder(
         listenable: c,
@@ -331,7 +336,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
 
   void _showQueue(BuildContext context) {
     final c = PlayerScope.read(context);
-    showModalBottomSheet<void>(
+    showGlassSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (sheet) => DraggableScrollableSheet(
@@ -597,4 +602,125 @@ class _Controls extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Thumbnail er char pashe RGB loading bar — gaan er duration onujayi bhore.
+class _RgbProgressFrame extends StatefulWidget {
+  const _RgbProgressFrame({required this.player, required this.child, this.radius = 28});
+
+  final AudioPlayer player;
+  final Widget child;
+  final double radius;
+
+  @override
+  State<_RgbProgressFrame> createState() => _RgbProgressFrameState();
+}
+
+class _RgbProgressFrameState extends State<_RgbProgressFrame> with SingleTickerProviderStateMixin {
+  late final AnimationController _spin =
+      AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: StreamBuilder<Duration>(
+              stream: widget.player.positionStream,
+              builder: (context, snap) {
+                final total = widget.player.duration?.inMilliseconds ?? 0;
+                final pos = snap.data?.inMilliseconds ?? 0;
+                final progress = total > 0 ? (pos / total).clamp(0.0, 1.0).toDouble() : 0.0;
+                return AnimatedBuilder(
+                  animation: _spin,
+                  builder: (context, _) => CustomPaint(
+                    painter: _RgbBorderPainter(
+                        progress: progress, spin: _spin.value, radius: widget.radius),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RgbBorderPainter extends CustomPainter {
+  _RgbBorderPainter({required this.progress, required this.spin, required this.radius});
+
+  final double progress;
+  final double spin;
+  final double radius;
+
+  static const _rainbow = <Color>[
+    Color(0xFFFF1744),
+    Color(0xFFFFEA00),
+    Color(0xFF00E676),
+    Color(0xFF00E5FF),
+    Color(0xFF2979FF),
+    Color(0xFFD500F9),
+    Color(0xFFFF1744),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const w = 4.5;
+    final rect = (Offset.zero & size).deflate(w / 2);
+    final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius - w / 2));
+    final full = Path()..addRRect(rrect);
+
+    // halka track
+    canvas.drawPath(
+      full,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w
+        ..color = Colors.white.withValues(alpha: 0.10),
+    );
+    if (progress <= 0) return;
+
+    // progress ongsho (top-left theke ghorir kata)
+    final metric = full.computeMetrics().first;
+    final part = metric.extractPath(0, metric.length * progress);
+
+    final shader = SweepGradient(
+      colors: _rainbow,
+      transform: GradientRotation(spin * 6.2831853),
+    ).createShader(Offset.zero & size);
+
+    // glow
+    canvas.drawPath(
+      part,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w + 5
+        ..strokeCap = StrokeCap.round
+        ..shader = shader
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8)
+        ..color = Colors.white.withValues(alpha: 0.6),
+    );
+    canvas.drawPath(
+      part,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w
+        ..strokeCap = StrokeCap.round
+        ..shader = shader,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RgbBorderPainter old) =>
+      old.progress != progress || old.spin != spin || old.radius != radius;
 }

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import '../widgets/glass.dart';
+import '../widgets/rgb_pill.dart';
 import 'package:flutter/services.dart';
 
 import '../models/track.dart';
@@ -267,9 +269,20 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                               ],
                             ),
                           ),
-                          IconButton.filledTonal(
-                            onPressed: widget.onSearchTap,
-                            icon: const Icon(Icons.search_rounded),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              widget.onSearchTap();
+                            },
+                            child: const GlassPanel(
+                              radius: 26,
+                              child: SizedBox(
+                                width: 52,
+                                height: 52,
+                                child: Center(child: Icon(Icons.search_rounded, size: 26)),
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -282,17 +295,16 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                     child: Wrap(
-                      spacing: 8,
+                      spacing: 10,
+                      runSpacing: 10,
                       children: [
-                        ActionChip(
-                          avatar: Icon(Icons.favorite_rounded, size: 18, color: cs.primary),
-                          label: Text('Liked Songs (${lib.liked.length})'),
-                          onPressed: () => _open(CollectionKind.liked),
+                        RgbPill(
+                          label: 'Liked Songs',
+                          onTap: () => _open(CollectionKind.liked),
                         ),
-                        ActionChip(
-                          avatar: const Icon(Icons.history_rounded, size: 18),
-                          label: const Text('Recently played'),
-                          onPressed: () => _open(CollectionKind.recents),
+                        RgbPill(
+                          label: 'Recently played',
+                          onTap: () => _open(CollectionKind.recents),
                         ),
                       ],
                     ),
@@ -395,7 +407,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                       child: Text(c.error!, style: TextStyle(color: cs.error)),
                     ),
                   ),
-                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+                SliverToBoxAdapter(child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom)),
               ],
             ),
           ),
@@ -424,27 +436,37 @@ class _QuickPick extends StatelessWidget {
       },
       child: Container(
         decoration: BoxDecoration(
-          color: isCurrent ? cs.primary.withValues(alpha: 0.18) : cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(12),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              (isCurrent ? cs.primary : Colors.white).withValues(alpha: isCurrent ? 0.30 : 0.16),
+              (isCurrent ? cs.primary : Colors.white).withValues(alpha: isCurrent ? 0.12 : 0.05),
+            ],
+          ),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+          borderRadius: BorderRadius.circular(16),
         ),
-        clipBehavior: Clip.antiAlias,
-        child: Row(
-          children: [
-            Artwork(url: track.thumb, size: 58, radius: 0),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                track.cleanTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context)
-                    .textTheme
-                    .labelLarge
-                    ?.copyWith(fontWeight: FontWeight.w600, color: isCurrent ? cs.primary : null),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(15),
+          child: Row(
+            children: [
+              Artwork(url: track.thumb, size: 58, radius: 0),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  track.cleanTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.w700, color: isCurrent ? cs.primary : null),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-          ],
+              const SizedBox(width: 8),
+            ],
+          ),
         ),
       ),
     );

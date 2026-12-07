@@ -5,12 +5,21 @@ import '../models/track.dart';
 import '../services/library_controller.dart';
 import '../services/player_controller.dart';
 import 'common.dart';
+import 'glass.dart';
 
 void toast(ScaffoldMessengerState m, String msg) {
   m.hideCurrentSnackBar();
   m.showSnackBar(SnackBar(
-    content: Text(msg),
+    content: GlassPanel(
+      radius: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      child: Text(msg, style: const TextStyle(fontWeight: FontWeight.w600)),
+    ),
     behavior: SnackBarBehavior.floating,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    padding: EdgeInsets.zero,
+    margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
     duration: const Duration(seconds: 2),
   ));
 }
@@ -26,7 +35,7 @@ Future<String?> promptText(
   final ctrl = TextEditingController(text: initial);
   return showDialog<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
+    builder: (ctx) => GlassDialog(
       title: Text(title),
       content: TextField(
         controller: ctrl,
@@ -58,7 +67,7 @@ Future<void> showTrackMenu(
   final lib = LibraryScope.read(context);
   final player = PlayerScope.read(context);
 
-  return showModalBottomSheet<void>(
+  return showGlassSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (sheet) {
@@ -157,7 +166,7 @@ Future<void> showPlaylistPicker(BuildContext context, Track t) {
   final messenger = ScaffoldMessenger.of(context);
   final lib = LibraryScope.read(context);
 
-  return showModalBottomSheet<void>(
+  return showGlassSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (sheet) => ListenableBuilder(
