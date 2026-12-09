@@ -1,26 +1,13 @@
-## What's new in 1.5.0
+## What's new in 1.5.1
 
 ### New
-- Apple-style Liquid Glass UI: floating nav bar and mini player with real refraction, plus a sliding glass lens when you switch tabs
-- Glass bottom sheets, dialogs, playlist menu and toast messages
-- Colorful ambient background so the glass has something to bend, on every tab
-- Player: RGB rainbow loading border around the album art that fills as the song plays
-- Home: "Liked Songs" and "Recently played" are now dark pills with an animated RGB border
-- Home: glass search button
-- Redesigned Search page: glass search box, recent searches as chips, new Browse all cards
-- Redesigned Library page: card-style rows, glass "+" button, new empty state
-- New font: Figtree (closest free match to Spotify's look) across the whole app
-- Modern nav icons (Home, Library) and a "Mashify" profile tab with in-app update and About
-- Playlist "..." menu is now a glass popup
+- Player: the background now takes its colors from the album art and slowly drifts, changing smoothly with every song
+- Release signing key: updates are now signed with a permanent Mashify key
+- Android 10 to Android 17 support
 
 ### Fixed
-- Tapping the mini player or nav bar no longer plays a song hidden behind it
-- Mini player tap and swipe-up to open the player is now reliable (no more missed taps)
-- Smoother Home scrolling (lighter quick-pick cards)
-- Lyrics: better matching, sync fixes and auto-sync, non-Bengali songs shown in English letters
-- Music no longer stops or goes silent in the background (auto-recovery, battery exemption prompt)
-- Music stops when the app is swiped away; notification has previous/next controls
-- Faster song start and fewer Google throttling / loading problems
-- In-app updater: more reliable update check
+- Music no longer stops in the background or when the screen is off (foreground media service plus CPU and Wi-Fi wake locks, like Spotify and YouTube Music)
+- Stalled streams now recover faster
+- Removed the "Let app always run in background?" battery popup
 
 For educational use only.

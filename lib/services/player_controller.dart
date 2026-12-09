@@ -31,6 +31,19 @@ class PlayerController extends ChangeNotifier {
       _recover('player error');
     });
     _watch = Timer.periodic(const Duration(seconds: 4), (_) => _tick());
+    // Bajar shomoy phone CPU/Wi-Fi ghumabe na — background e music off hoy na
+    _keepSub = player.playingStream.distinct().listen(_setKeepAwake);
+  }
+
+  late final StreamSubscription<bool> _keepSub;
+
+  Future<void> _setKeepAwake(bool on) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await const MethodChannel('sur/newpipe').invokeMethod('setKeepAwake', {'on': on});
+    } catch (e) {
+      debugPrint('[Mashify] keepAwake failed: $e');
+    }
   }
 
   final YtService yt;
@@ -319,7 +332,7 @@ class PlayerController extends ChangeNotifier {
         player.setSpeed(_speed);
         library.addRecent(v);
         _prefetchNext(token);
-        unawaited(_askBatteryOnce());
+        // Battery popup nei — Spotify/YT Music er moto foreground service + wake lock e kaj chole
         // Lyrics age theke ready — Lyrics tab khulle sathe sathe dekhabe
         unawaited(LyricsService.fetch(v).then<void>((_) {}, onError: (_) {}));
       }
@@ -433,7 +446,7 @@ class PlayerController extends ChangeNotifier {
     _lastPos = pos;
     _stallSince ??= DateTime.now();
     final limit = (st == ProcessingState.buffering || st == ProcessingState.loading)
-        ? const Duration(seconds: 25)
+        ? const Duration(seconds: 15)
         : const Duration(seconds: 10);
     if (DateTime.now().difference(_stallSince!) > limit) {
       _stallSince = null;
@@ -506,6 +519,8 @@ class PlayerController extends ChangeNotifier {
   void dispose() {
     _sub.cancel();
     _errSub.cancel();
+    _keepSub.cancel();
+    _setKeepAwake(false);
     _watch?.cancel();
     _sleepTimer?.cancel();
     player.dispose();

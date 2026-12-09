@@ -71,33 +71,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Blurred artwork background
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 600),
-              child: ImageFiltered(
-                key: ValueKey(v.id),
-                imageFilter: ImageFilter.blur(sigmaX: 70, sigmaY: 70, tileMode: TileMode.decal),
-                child: Transform.scale(
-                  scale: 1.4,
-                  child: Image.network(v.thumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
-                ),
-              ),
-            ),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 700),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    cs.primary.withValues(alpha: 0.30),
-                    Colors.black.withValues(alpha: 0.55),
-                    Colors.black.withValues(alpha: 0.92),
-                  ],
-                  stops: const [0, 0.45, 1],
-                ),
-              ),
-            ),
+            // Thumbnail er rong onujayi ambient background (gaan bodlale rong dhire dhire bodlay)
+            _AmbientBackdrop(colors: [cs.primary, cs.secondary, cs.tertiary]),
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -156,6 +131,10 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                       ),
                                     ],
                                   ),
+                                  child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                  Positioned.fill(
                                   child: _RgbProgressFrame(
                                     player: c.player,
                                     radius: 28,
@@ -189,6 +168,9 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                       ],
                                     ),
                                   ),
+                                  ),
+                                  ),
+                                  ],
                                   ),
                                 ),
                               );
@@ -723,4 +705,96 @@ class _RgbBorderPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RgbBorderPainter old) =>
       old.progress != progress || old.spin != spin || old.radius != radius;
+}
+
+/// Rong ke gaadho/deep kora — pastel rong kalo background e dhuye jay.
+Color _deepen(Color c, {double minSat = 0.6, double light = 0.36}) {
+  final h = HSLColor.fromColor(c);
+  return h
+      .withSaturation(math.max(h.saturation, minSat).clamp(0.0, 1.0))
+      .withLightness(light)
+      .toColor();
+}
+
+/// Thumbnail er rong diye banano ambient background: kalo base + 3 ta boro rongin alo,
+/// jara dhire dhire nore. Gaan bodlale rong smooth bhabe bodlay.
+class _AmbientBackdrop extends StatefulWidget {
+  const _AmbientBackdrop({required this.colors});
+
+  final List<Color> colors;
+
+  @override
+  State<_AmbientBackdrop> createState() => _AmbientBackdropState();
+}
+
+class _AmbientBackdropState extends State<_AmbientBackdrop> with SingleTickerProviderStateMixin {
+  late final AnimationController _t =
+      AnimationController(vsync: this, duration: const Duration(seconds: 30))..repeat();
+
+  @override
+  void dispose() {
+    _t.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final deep = [for (final c in widget.colors) _deepen(c)];
+    Widget blob(int i, Alignment Function(double t) pos, double size, double alpha) {
+      return TweenAnimationBuilder<Color?>(
+        tween: ColorTween(end: deep[i]),
+        duration: const Duration(milliseconds: 1400),
+        curve: Curves.easeInOut,
+        builder: (context, color, _) {
+          final c = color ?? deep[i];
+          return AnimatedBuilder(
+            animation: _t,
+            builder: (context, _) => Align(
+              alignment: pos(_t.value * 2 * math.pi),
+              child: Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(colors: [
+                    c.withValues(alpha: alpha),
+                    c.withValues(alpha: alpha * 0.45),
+                    c.withValues(alpha: 0),
+                  ], stops: const [0, 0.55, 1]),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // base: primary rong er onek gaadho kalo
+          TweenAnimationBuilder<Color?>(
+            tween: ColorTween(end: Color.lerp(Colors.black, deep[0], 0.28)),
+            duration: const Duration(milliseconds: 1400),
+            builder: (context, c, _) => ColoredBox(color: c ?? Colors.black),
+          ),
+          blob(0, (t) => Alignment(-0.9 + 0.35 * math.sin(t), -0.8 + 0.25 * math.cos(t)), 640, 0.95),
+          blob(1, (t) => Alignment(1.0 + 0.3 * math.cos(t), -0.1 + 0.3 * math.sin(t)), 600, 0.85),
+          blob(2, (t) => Alignment(-0.2 + 0.5 * math.sin(t + 2), 0.9 + 0.2 * math.cos(t)), 640, 0.8),
+          // niche por-porar jonno kalo gradient
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x00000000), Color(0x66000000), Color(0xCC000000)],
+                stops: [0.0, 0.55, 1.0],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

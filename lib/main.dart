@@ -32,8 +32,10 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.mashify.app.channel.audio',
       androidNotificationIcon: 'drawable/ic_notification',
       androidNotificationChannelName: 'Mashify playback',
-      androidNotificationOngoing: true,
-      androidStopForegroundOnPause: true,
+      // Spotify / YT Music er moto: pause korleo service foreground e thake,
+      // tai Android background e app kill kore na. Swipe korle notification soray.
+      androidNotificationOngoing: false,
+      androidStopForegroundOnPause: false,
     ),
   );
   runApp(MashifyApp(controller: controller, library: library));

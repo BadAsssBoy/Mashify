@@ -3,6 +3,7 @@ package com.mashify.app
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
+import android.net.wifi.WifiManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -63,6 +64,11 @@ class MainActivity : AudioServiceActivity() {
                         } catch (e: Throwable) {
                             result.success(false)
                         }
+                    }
+                    "setKeepAwake" -> {
+                        // Gaan bajar shomoy CPU + Wi-Fi ghumate dibe na (background e off howa thekate)
+                        KeepAlive.set(applicationContext, call.argument<Boolean>("on") == true)
+                        result.success(true)
                     }
                     "cacheDir" -> result.success(cacheDir.absolutePath)
                     "canInstall" -> result.success(
@@ -131,5 +137,37 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+}
+
+/// Background e gaan cholar shomoy CPU ar Wi-Fi jagiye rakhe.
+object KeepAlive {
+    private var wake: PowerManager.WakeLock? = null
+    private var wifi: WifiManager.WifiLock? = null
+
+    @Synchronized
+    fun set(ctx: Context, on: Boolean) {
+        try {
+            if (on) {
+                if (wake == null) {
+                    val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+                    wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Mashify:playback").apply {
+                        setReferenceCounted(false)
+                    }
+                }
+                if (wifi == null) {
+                    val wm = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                    val mode = if (android.os.Build.VERSION.SDK_INT >= 29)
+                        WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                    wifi = wm.createWifiLock(mode, "Mashify:wifi").apply { setReferenceCounted(false) }
+                }
+                if (wake?.isHeld != true) wake?.acquire()
+                if (wifi?.isHeld != true) wifi?.acquire()
+            } else {
+                if (wake?.isHeld == true) wake?.release()
+                if (wifi?.isHeld == true) wifi?.release()
+            }
+        } catch (_: Throwable) {
+        }
     }
 }
