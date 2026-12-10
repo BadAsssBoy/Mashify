@@ -60,8 +60,8 @@ class YtService {
 
   /// Search 2 bar-er beshi try kore na; block dhorle circuit breaker on.
   /// [priority] = user nije search korle line e darabe na, kintu block thakle o fail.
-  Future<SearchFeed> feed(String query, {bool priority = false}) async {
-    if (Platform.isAndroid) return _npFeedLimited(query, priority);
+  Future<SearchFeed> feed(String query, {bool priority = false, bool music = false}) async {
+    if (Platform.isAndroid) return _npFeedLimited(query, priority, music);
     if (searchBlocked) throw SearchBlockedException();
     if (!priority) await _acquire();
     try {
@@ -103,26 +103,28 @@ class YtService {
     if (_playbackBusy > 0) _playbackBusy--;
   }
 
-  Future<SearchFeed> _npFeedLimited(String query, bool priority) async {
-    if (priority) return _npFeed(query);
+  Future<SearchFeed> _npFeedLimited(String query, bool priority, bool music) async {
+    if (priority) return _npFeed(query, music);
     await _acquire();
     try {
       for (var i = 0; i < 100 && _playbackBusy > 0; i++) {
         await Future.delayed(const Duration(milliseconds: 300));
       }
       await Future.delayed(const Duration(milliseconds: 400));
-      return await _npFeed(query);
+      return await _npFeed(query, music);
     } finally {
       _release();
     }
   }
 
   /// Android: NewPipe (InnerTube API) diye search. Max 2 try, 1 ta ekshathe.
-  Future<SearchFeed> _npFeed(String query) async {
+  Future<SearchFeed> _npFeed(String query, [bool music = false]) async {
     Object? last;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        final r = await _newPipe.invokeMapMethod<String, dynamic>('search', {'q': query});
+        // music = YouTube Music "Songs" (Topic) search; na hole ager moto "official audio"
+        final r = await _newPipe.invokeMapMethod<String, dynamic>(
+            'search', {'q': (music && attempt == 1) ? '$query official audio' : query, 'music': music && attempt == 0});
         return SearchFeed.fromNp(r ?? const {});
       } catch (e) {
         last = e;

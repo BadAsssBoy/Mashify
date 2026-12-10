@@ -30,6 +30,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   /// Sob fail korle section ta nijei lukiye jay.
   static const _sections = <(String, List<String>)>[
     ('Trending now', ['bangla top songs', 'new bangla songs', 'bangla gaan']),
+    ('Bangladeshi Music', ['bangladeshi songs', 'bangladesh new song', 'bangladeshi band songs', 'dhallywood songs', 'bd top songs']),
     ('Lo-fi & chill', ['lofi songs', 'lofi hip hop', 'chill songs', 'relaxing music']),
     ('Bollywood hits', ['bollywood hits', 'hindi top songs', 'arijit singh songs']),
     ('Coke Studio', ['coke studio bangla', 'coke studio songs']),
@@ -45,10 +46,17 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   static const _discoverKey = '__discover';
 
   final _scroll = ScrollController();
-  final Map<int, List<Track>> _data = {};
-  final Set<int> _failed = {};
-  final Map<int, String> _usedQuery = {};
-  final Set<int> _requested = {}; // kon section load shuru hoyeche
+  // All / Music — dui tab er data alada rakha hoy
+  bool _music = false;
+  final Map<int, List<Track>> _dataAll = {}, _dataMusic = {};
+  final Set<int> _failedAll = {}, _failedMusic = {};
+  final Map<int, String> _usedAll = {}, _usedMusic = {};
+  final Set<int> _reqAll = {}, _reqMusic = {}; // kon section load shuru hoyeche
+  Map<int, List<Track>> get _data => _music ? _dataMusic : _dataAll;
+  Set<int> get _failed => _music ? _failedMusic : _failedAll;
+  Map<int, String> get _usedQuery => _music ? _usedMusic : _usedAll;
+  Set<int> get _requested => _music ? _reqMusic : _reqAll;
+
   bool _feedRequested = false;
   List<Track> _feedCached = const [];
 
@@ -56,6 +64,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   bool _feedLoading = false;
   bool _feedFailed = false;
   int _gen = 0; // refresh korle purono result bad dite
+  int _feedGen = 0; // tab bodlale / refresh e feed purono result bad dite
   int _forceGen = -1; // pull-to-refresh hole cache TTL ignore
   static const _ttl = Duration(hours: 8);
 
@@ -71,10 +80,12 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     // Ager bar er gaan gulo sathe sathe dekhai — background e notun load hoy
     final cache = LibraryScope.read(context).homeCache;
     for (var i = 0; i < _sections.length; i++) {
-      final c = cache[_sections[i].$1];
-      if (c != null && c.isNotEmpty) _data[i] = c;
+      final c = cache[_key(i, false)];
+      if (c != null && c.isNotEmpty) _dataAll[i] = c;
+      final m = cache[_key(i, true)];
+      if (m != null && m.isNotEmpty) _dataMusic[i] = m;
     }
-    _feedCached = cache[_discoverKey] ?? const [];
+    _feedCached = cache[_feedKey] ?? const [];
   }
 
   @override
@@ -85,19 +96,57 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
 
   /// Section gulo screen e ashle tabei load hoy (lazy), tai home druto khole.
   void _ensure(int i) {
-    if (_requested.add(i)) _loadSection(i, _gen);
+    if (_requested.add(i)) _loadSection(i, _gen, _music);
   }
 
   void _ensureFeed() {
     if (_feedRequested) return;
     _feedRequested = true;
-    _loadFeed(_gen);
+    _loadFeed(_feedGen, _music);
+  }
+
+  String _key(int i, bool music) => music ? 'mm2:${_sections[i].$1}' : _sections[i].$1;
+  String get _feedKey => _music ? '${_discoverKey}MM2' : _discoverKey;
+
+  /// All <-> Music
+  void _setMode(bool music) {
+    if (_music == music) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _music = music;
+      _feedGen++;
+      _feedRequested = false;
+      _feed = null;
+      _feedFailed = false;
+      _feedLoading = false;
+      _feedCached = LibraryScope.read(context).homeCache[_feedKey] ?? const [];
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  // ---- Music tab: shudhu audio release (Topic channel / Official Audio / Lyric) ----
+  static final _audioRe = RegExp(r'official audio|\(audio\)|\[audio\]|\baudio\b|lyric', caseSensitive: false);
+  static final _videoishRe = RegExp(
+      r'official video|music video|video song|full video|trailer|teaser|reaction|\blive\b|concert|making of|behind the scenes|interview|shorts|episode|podcast|jukebox|nonstop|mashup',
+      caseSensitive: false);
+  static bool _isAudio(Track t) => t.author.endsWith('- Topic') || _audioRe.hasMatch(t.title);
+  static bool _isVideoish(Track t) => _videoishRe.hasMatch(t.title);
+
+  /// Compilation / album / playlist type video — Music tab e gaan chai, collection na.
+  static final _compRe = RegExp(
+      r'best of|top \d+|\d+\s*(best|top)|non ?stop|jukebox|collection|all songs|hit songs|top songs|hits|songs\b|playlist|album|\bmix\b|mashup|\bvol\b|part \d+|\bepisode',
+      caseSensitive: false);
+  static bool _isSingleSong(Track t) {
+    if (_isVideoish(t) || _compRe.hasMatch(t.title)) return false;
+    final m = t.duration?.inMinutes;
+    return m == null || m <= 9;
   }
 
   /// Pull to refresh
   Future<void> _refresh() async {
     _gen++;
     _forceGen = _gen;
+    _feedGen++;
     setState(() {
       _requested.clear();
       _feedRequested = false;
@@ -110,61 +159,86 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   }
 
   /// Gaan-er moto choto video gulo agey (mix/live bad), kom hole sob dekhai.
-  Future<List<Track>> _fetch(String query) async {
-    final f = await _yt.feed(query);
-    final all = f.items;
+  /// Music tab e: "official audio" diye khoja ar shudhu audio release rakha.
+  Future<List<Track>> _fetch(String query, bool music) async {
+    // Android: YouTube Music "Songs" search (Topic/release kora audio). iOS: "official audio" + filter.
+    final native = defaultTargetPlatform == TargetPlatform.android;
+    final f = await _yt.feed(music && !native ? '$query official audio' : query, music: music);
+    var all = f.items;
+    debugPrint('[Mashify] fetch "$query" music=$music -> ${all.length}: '
+        '${all.take(4).map((t) => '${t.cleanTitle} (${t.author})').join(' | ')}');
+    if (music) {
+      // Music tab: shudhu ekta ekta gaan. Fallback e compilation/video dhukte dibo na.
+      all = all.where(_isSingleSong).toList();
+      if (!native) {
+        final strict = all.where(_isAudio).toList();
+        if (strict.length >= 4) all = strict;
+      }
+      return all.take(15).toList();
+    }
     final short = all.where((t) => (t.duration?.inMinutes ?? 0) <= 15).toList();
     return (short.length >= 4 ? short : all).take(15).toList();
   }
 
-  Future<void> _loadSection(int i, int gen) async {
+  Future<void> _loadSection(int i, int gen, bool music) async {
     List<Track>? result;
     final lib = LibraryScope.read(context);
-    final age = lib.homeAge(_sections[i].$1);
-    if (_forceGen != gen && _data[i] != null && age != null && age < _ttl) return; // cache fresh, network lagbe na
+    final data = music ? _dataMusic : _dataAll;
+    final failed = music ? _failedMusic : _failedAll;
+    final used = music ? _usedMusic : _usedAll;
+    final key = _key(i, music);
+    final age = lib.homeAge(key);
+    if (_forceGen != gen && data[i] != null && age != null && age < _ttl) return; // cache fresh, network lagbe na
     for (final q in _sections[i].$2.take(2)) {
       if (_yt.searchBlocked) break;
       try {
-        final r = await _fetch(q);
+        final r = await _fetch(q, music);
         if (r.length >= 3) {
           result = r;
-          _usedQuery[i] = q;
+          used[i] = q;
           break;
         }
-        debugPrint('[Mashify] section "${_sections[i].$1}" "$q": only ${r.length} results');
+        debugPrint('[Mashify] section "$key" "$q": only ${r.length} results');
       } catch (e) {
-        debugPrint('[Mashify] section "${_sections[i].$1}" "$q" failed: ${e.toString().split('\n').first}');
+        debugPrint('[Mashify] section "$key" "$q" failed: ${e.toString().split('\n').first}');
       }
     }
     if (!mounted || gen != _gen) return;
     final ok = result;
-    if (ok != null) LibraryScope.read(context).saveHome(_sections[i].$1, ok);
+    if (ok != null) LibraryScope.read(context).saveHome(key, ok);
+    // Upore-r section er prothom 2 ta gaan er stream link age theke ready — tap korle sathe sathe baje
+    if (ok != null && i < 3 && !_yt.searchBlocked) {
+      for (final t in ok.take(2)) {
+        _yt.prefetch(t.id);
+      }
+    }
     setState(() {
       if (ok == null) {
-        if (_data[i] == null) _failed.add(i); // cache thakle dekhai thakbe
+        if (data[i] == null) failed.add(i); // cache thakle dekhai thakbe
       } else {
-        _failed.remove(i);
-        _data[i] = ok;
+        failed.remove(i);
+        data[i] = ok;
       }
     });
   }
 
-  Future<void> _loadFeed(int gen) async {
+  Future<void> _loadFeed(int gen, bool music) async {
     if (_yt.searchBlocked) {
-      if (mounted && gen == _gen) setState(() => _feedFailed = true);
+      if (mounted && gen == _feedGen) setState(() => _feedFailed = true);
       return;
     }
     try {
-      final f = await _yt.feed(_discoverQuery);
-      if (!mounted || gen != _gen) return;
-      LibraryScope.read(context).saveHome(_discoverKey, f.items.take(20).toList());
+      final f = await _yt.feed(_discoverQuery, music: music);
+      if (!mounted || gen != _feedGen) return;
+      LibraryScope.read(context)
+          .saveHome(music ? '${_discoverKey}MM2' : _discoverKey, f.items.take(20).toList());
       setState(() {
         _feed = f;
         _feedFailed = false;
       });
     } catch (e) {
       debugPrint('[Mashify] discover feed failed: ${e.toString().split('\n').first}');
-      if (!mounted || gen != _gen) return;
+      if (!mounted || gen != _feedGen) return;
       setState(() => _feedFailed = true);
     }
   }
@@ -199,7 +273,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
 
   void _seeAll(int i) {
     // jei query ta kaj korechilo seta age
-    final qs = [if (_usedQuery[i] != null) _usedQuery[i]!, ..._sections[i].$2];
+    var qs = [if (_usedQuery[i] != null) _usedQuery[i]!, ..._sections[i].$2];
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => CategoryScreen(title: _sections[i].$1, queries: qs),
     ));
@@ -217,7 +291,8 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final quick = _data[0];
-    final feedItems = _feed?.items ?? _feedCached;
+    final rawFeed = _feed?.items ?? _feedCached;
+    final feedItems = _music ? rawFeed.where(_isSingleSong).toList() : rawFeed;
     final recents = lib.recents.take(15).toList();
 
     return Scaffold(
@@ -244,43 +319,51 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
               controller: _scroll,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
-                // ---------- Header ----------
+                // ---------- Top row: avatar + All / Music + shortcuts + search ----------
                 SliverSafeArea(
                   bottom: false,
                   sliver: SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                      padding: const EdgeInsets.fromLTRB(16, 10, 12, 0),
                       child: Row(
                         children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.asset('assets/icon/icon.png', width: 48, height: 48),
-                          ),
-                          const SizedBox(width: 14),
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(_greeting.toUpperCase(),
-                                    style: tt.labelMedium
-                                        ?.copyWith(color: cs.onSurfaceVariant, letterSpacing: 1.6)),
-                                const SizedBox(height: 4),
-                                Text('Mashify', style: tt.displaySmall),
-                              ],
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(),
+                              child: Row(
+                                children: [
+                                  ClipOval(
+                                    child: Image.asset('assets/icon/icon.png', width: 40, height: 40),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  _ModeChip(label: 'All', selected: !_music, onTap: () => _setMode(false)),
+                                  const SizedBox(width: 8),
+                                  _ModeChip(label: 'Music', selected: _music, onTap: () => _setMode(true)),
+                                  const SizedBox(width: 8),
+                                  RgbPill(
+                                    delay: const Duration(milliseconds: 200),
+                                    label: 'Recently played',
+                                    onTap: () => _open(CollectionKind.recents),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 6),
                           GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               widget.onSearchTap();
                             },
-                            child: const GlassPanel(
-                              radius: 26,
+                            child: const GlassLite(
+                              radius: 22,
                               child: SizedBox(
-                                width: 52,
-                                height: 52,
-                                child: Center(child: Icon(Icons.search_rounded, size: 26)),
+                                width: 44,
+                                height: 44,
+                                child: Center(child: Icon(Icons.search_rounded, size: 24)),
                               ),
                             ),
                           ),
@@ -290,39 +373,18 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                   ),
                 ),
 
-                // ---------- Shortcuts ----------
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                    child: Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: [
-                        RgbPill(
-                          label: 'Liked Songs',
-                          onTap: () => _open(CollectionKind.liked),
-                        ),
-                        RgbPill(
-                          label: 'Recently played',
-                          onTap: () => _open(CollectionKind.recents),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
                 // ---------- Quick picks (2 column grid) ----------
-                if (quick != null && quick.length >= 6)
+                if (quick != null && quick.length >= 4)
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 0),
                     sliver: SliverGrid.builder(
                       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 2,
                         mainAxisSpacing: 10,
                         crossAxisSpacing: 10,
-                        mainAxisExtent: 58,
+                        mainAxisExtent: 64,
                       ),
-                      itemCount: 6,
+                      itemCount: quick.length >= 6 ? 6 : 4,
                       itemBuilder: (context, i) => _QuickPick(
                         track: quick[i],
                         isCurrent: c.current?.id == quick[i].id,
@@ -347,7 +409,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                   if (!_failed.contains(i)) // load na hole section lukiye jay
                     SliverToBoxAdapter(
                       child: _OnFirstBuild(
-                        key: ValueKey('sec$_gen-$i'),
+                        key: ValueKey('sec$_gen-$_music-$i'),
                         onFirst: () => _ensure(i),
                         child: SectionRow(
                           title: _sections[i].$1,
@@ -361,11 +423,12 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                 // ---------- Infinite "Discover more" ----------
                 SliverToBoxAdapter(
                   child: _OnFirstBuild(
-                    key: ValueKey('feed$_gen'),
+                    key: ValueKey('feed$_feedGen'),
                     onFirst: _ensureFeed,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(20, 32, 20, 8),
-                      child: Text('Discover more', style: tt.titleLarge),
+                      child: Text('Discover more',
+                          style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5)),
                     ),
                   ),
                 ),
@@ -386,7 +449,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                       child: TextButton.icon(
                         onPressed: () {
                           setState(() => _feedFailed = false);
-                          _loadFeed(_gen);
+                          _loadFeed(_feedGen, _music);
                         },
                         icon: const Icon(Icons.refresh_rounded),
                         label: const Text('Couldn\'t load. Tap to retry'),
@@ -427,41 +490,29 @@ class _QuickPick extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Pressable(
       scale: 0.97,
       onTap: () {
         HapticFeedback.selectionClick();
         onTap();
       },
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              (isCurrent ? cs.primary : Colors.white).withValues(alpha: isCurrent ? 0.30 : 0.16),
-              (isCurrent ? cs.primary : Colors.white).withValues(alpha: isCurrent ? 0.12 : 0.05),
-            ],
-          ),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-          borderRadius: BorderRadius.circular(16),
-        ),
+      child: GlassLite(
+        radius: 12,
+        tint: isCurrent ? const Color(0xFF1ED760).withValues(alpha: 0.25) : null,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(15),
+          borderRadius: BorderRadius.circular(11),
           child: Row(
             children: [
-              Artwork(url: track.thumb, size: 58, radius: 0),
+              Artwork(url: track.thumb, size: 64, radius: 0),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   track.cleanTitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelLarge
-                      ?.copyWith(fontWeight: FontWeight.w700, color: isCurrent ? cs.primary : null),
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: isCurrent ? const Color(0xFF1ED760) : Colors.white),
                 ),
               ),
               const SizedBox(width: 8),
@@ -495,4 +546,57 @@ class _OnFirstBuildState extends State<_OnFirstBuild> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+
+/// "All" / "Music" filter chip (Spotify er moto: selected = shada fill, kalo text).
+class _ModeChip extends StatefulWidget {
+  const _ModeChip({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  State<_ModeChip> createState() => _ModeChipState();
+}
+
+class _ModeChipState extends State<_ModeChip> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final sel = widget.selected;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) => setState(() => _down = false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _down ? 0.94 : 1,
+        duration: Duration(milliseconds: _down ? 100 : 300),
+        curve: _down ? Curves.easeOut : Curves.easeOutBack,
+        // real liquid glass pill; selected hole sobuj rong er halka tint
+        child: GlassLite(
+          radius: 19,
+          tint: sel ? const Color(0xFF1ED760).withValues(alpha: 0.55) : null,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 19, vertical: 9.5),
+            child: Text(
+              widget.label,
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: sel ? FontWeight.w800 : FontWeight.w700,
+                fontSize: 14.5,
+                height: 1.15,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

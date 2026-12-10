@@ -41,10 +41,11 @@ object NewPipeBridge {
     private val pages = java.util.concurrent.ConcurrentHashMap<String, Pair<SearchQueryHandler, Page>>()
 
     /** YouTube HTML scrape na kore InnerTube API diye search — Google abuse block e atke na. */
-    fun search(query: String): Map<String, Any?> {
+    fun search(query: String, music: Boolean = false): Map<String, Any?> {
         ensureInit()
         val svc = ServiceList.YouTube
-        val handler = svc.searchQHFactory.fromQuery(query, listOf("videos"), "")
+        // music = YouTube Music er "Songs" filter — shudhu release kora audio (Topic) gaan
+        val handler = svc.searchQHFactory.fromQuery(query, listOf(if (music) "music_songs" else "videos"), "")
         val info = SearchInfo.getInfo(svc, handler)
         return pack(handler, info.relatedItems, info.nextPage)
     }

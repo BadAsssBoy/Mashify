@@ -3,13 +3,18 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'glass.dart';
+
 /// Spotify "Wrapped" er moto dark pill — chare ghurte thaka RGB border.
 class RgbPill extends StatefulWidget {
-  const RgbPill({super.key, required this.label, required this.onTap, this.icon});
+  const RgbPill({super.key, required this.label, required this.onTap, this.icon, this.delay = Duration.zero});
 
   final String label;
   final VoidCallback onTap;
   final IconData? icon;
+
+  /// Page khulle ekta ekta kore bhese ashar delay
+  final Duration delay;
 
   @override
   State<RgbPill> createState() => _RgbPillState();
@@ -17,8 +22,17 @@ class RgbPill extends StatefulWidget {
 
 class _RgbPillState extends State<RgbPill> with SingleTickerProviderStateMixin {
   late final AnimationController _spin =
-      AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat();
+      AnimationController(vsync: this, duration: const Duration(seconds: 7))..repeat();
   bool _down = false;
+  bool _shown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.delayed(widget.delay, () {
+      if (mounted) setState(() => _shown = true);
+    });
+  }
 
   @override
   void dispose() {
@@ -28,6 +42,20 @@ class _RgbPillState extends State<RgbPill> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedOpacity(
+      opacity: _shown ? 1 : 0,
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOut,
+      child: AnimatedSlide(
+        offset: _shown ? Offset.zero : const Offset(0, 0.45),
+        duration: const Duration(milliseconds: 550),
+        curve: Curves.easeOutCubic,
+        child: _buildPill(context),
+      ),
+    );
+  }
+
+  Widget _buildPill(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapDown: (_) => setState(() => _down = true),
@@ -38,17 +66,22 @@ class _RgbPillState extends State<RgbPill> with SingleTickerProviderStateMixin {
         widget.onTap();
       },
       child: AnimatedScale(
-        scale: _down ? 0.95 : 1,
-        duration: const Duration(milliseconds: 120),
+        // Spotify er moto: chaple dhire chhoto hoy, chharle spring diye lafay
+        scale: _down ? 0.96 : 1,
+        duration: Duration(milliseconds: _down ? 110 : 320),
+        curve: _down ? Curves.easeOut : Curves.easeOutBack,
         child: RepaintBoundary(
           child: AnimatedBuilder(
             animation: _spin,
-            builder: (context, child) => CustomPaint(
-              painter: _PillBorderPainter(_spin.value),
-              child: child,
+            builder: (context, child) => GlassLite(
+              radius: 19,
+              child: CustomPaint(
+                painter: _PillBorderPainter(_spin.value),
+                child: child,
+              ),
             ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
+              padding: const EdgeInsets.symmetric(horizontal: 19, vertical: 9.5),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -59,7 +92,7 @@ class _RgbPillState extends State<RgbPill> with SingleTickerProviderStateMixin {
                   Text(
                     widget.label,
                     style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16, letterSpacing: -0.2),
+                        color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14.5, letterSpacing: -0.2, height: 1.15),
                   ),
                 ],
               ),
@@ -76,26 +109,26 @@ class _PillBorderPainter extends CustomPainter {
 
   final double t;
 
+  // Wrapped button er screenshot theke: upore violet + sky-blue, bam/niche-dan e olive-sobuj
   static const _colors = <Color>[
-    Color(0xFF7C4DFF),
-    Color(0xFF40C4FF),
-    Color(0xFF69F0AE),
-    Color(0xFFFFEE58),
-    Color(0xFFFF5252),
-    Color(0xFFE040FB),
-    Color(0xFF7C4DFF),
+    Color(0xFF8E7CF3), // violet
+    Color(0xFF7FD1F2), // sky blue
+    Color(0xFF8E7CF3), // violet
+    Color(0xFF5F8F2F), // olive green
+    Color(0xFF4F7C26), // dark olive
+    Color(0xFF6B5FD6), // purple
+    Color(0xFF8E7CF3),
   ];
 
   @override
   void paint(Canvas canvas, Size size) {
     final rrect = RRect.fromRectAndRadius(
         (Offset.zero & size).deflate(1.2), Radius.circular(size.height / 2));
-    canvas.drawRRect(rrect, Paint()..color = const Color(0xFF1B1B1D));
     canvas.drawRRect(
       rrect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2
+        ..strokeWidth = 1.5
         ..shader = SweepGradient(
           colors: _colors,
           transform: GradientRotation(t * 2 * math.pi),

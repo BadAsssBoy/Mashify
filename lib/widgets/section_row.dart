@@ -90,7 +90,9 @@ class SectionRow extends StatelessWidget {
             }
             final v = videos![i];
             final isCurrent = current?.id == v.id;
-            return Pressable(
+            return Listener(
+              onPointerDown: (_) => PlayerScope.read(context).yt.prefetch(v.id),
+              child: Pressable(
               scale: 0.96,
               onTap: () {
                 HapticFeedback.selectionClick();
@@ -103,37 +105,24 @@ class SectionRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Stack(children: [
-                      Artwork(url: v.thumb, size: 150, radius: 16),
-                      Positioned(
-                        right: 8,
-                        bottom: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.65),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(formatDuration(v.duration),
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                        ),
-                      ),
+                      Artwork(url: v.thumb, size: 150, radius: 8),
                     ]),
                     const SizedBox(height: 8),
                     Text(v.cleanTitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: isCurrent ? cs.primary : cs.onSurface)),
-                    const SizedBox(height: 2),
-                    Text(v.cleanArtist,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                        style: tt.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: isCurrent ? const Color(0xFF1ED760) : cs.onSurface)),
+                    const SizedBox(height: 2),
+                    Text(v.cleanArtist,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant, height: 1.3)),
                   ],
                 ),
               ),
-            );
+            ));
           },
         ),
       );
@@ -146,11 +135,15 @@ class SectionRow extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 24, 12, 4),
           child: Row(
             children: [
-              Expanded(child: Text(title, style: tt.titleLarge)),
+              Expanded(
+                child: Text(title,
+                    style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -0.5)),
+              ),
               if (onSeeAll != null)
                 TextButton(
                   onPressed: onSeeAll,
-                  child: const Text('See all'),
+                  child: Text('Show all',
+                      style: TextStyle(color: cs.onSurfaceVariant, fontWeight: FontWeight.w700)),
                 ),
             ],
           ),
@@ -187,7 +180,7 @@ class _CardSkeletonState extends State<_CardSkeleton> with SingleTickerProviderS
     return FadeTransition(
       opacity: _c,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        box(150, 150, 16),
+        box(150, 150, 8),
         const SizedBox(height: 10),
         box(130, 12, 6),
         const SizedBox(height: 8),

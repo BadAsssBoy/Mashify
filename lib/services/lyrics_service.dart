@@ -107,6 +107,24 @@ class LyricsService {
       {'q': songOnly.split(' ').take(3).join(' ')},
     ];
 
+    // Age exact-match (/api/get): gaan + artist + duration (±2s) mille shetai shobcheye nirbhul,
+    // Spotify/YT Music o ekei vabe "ei recording er" timing dey.
+    if (dur != null && artist.isNotEmpty) {
+      for (final name in {songOnly, title}) {
+        if (name.trim().isEmpty) continue;
+        final g = await _get({'track_name': name, 'artist_name': artist, 'duration': '$dur'});
+        final d = (g?['duration'] as num?)?.toInt();
+        final syn = ((g?['syncedLyrics'] as String?) ?? '').trim();
+        if (g != null && syn.isNotEmpty && d != null && (d - dur).abs() <= 2) {
+          final ls = _parse(syn);
+          if (ls.isNotEmpty) {
+            debugPrint('[Mashify] lyrics EXACT "${g['trackName']}" (${d}s vs video ${dur}s)');
+            return Lyrics(synced: ls, plain: g['plainLyrics'] as String?);
+          }
+        }
+      }
+    }
+
     // Shob query ekshathe — tarpor video r duration er shathe sobcheye mile jeta seta nei
     final seen = <String>{};
     final jobs = <Future<List<Map<String, dynamic>>>>[];
@@ -139,9 +157,17 @@ class LyricsService {
             (dur == null || r['duration'] == null || ((r['duration'] as num).toInt() - dur).abs() <= 10))
           r,
     ];
-    final parsed = <(Map<String, dynamic>, List<LyricLine>)>[
+    var parsed = <(Map<String, dynamic>, List<LyricLine>)>[
       for (final r in near) (r, _parse(r['syncedLyrics'] as String)),
     ].where((e) => e.$2.isNotEmpty).toList();
+    // Duration ekdom kachhakachhi (<=3s) thakle shudhu oigulo — beshi mil = beshi nirbhul sync
+    if (dur != null) {
+      final tight = [
+        for (final e in parsed)
+          if (e.$1['duration'] != null && ((e.$1['duration'] as num).toInt() - dur).abs() <= 3) e,
+      ];
+      if (tight.isNotEmpty) parsed = tight;
+    }
     debugPrint('[Mashify] lyrics for "${t.title}" (video ${dur}s): ${all.length} candidates, ${parsed.length} near');
     for (final e in parsed) {
       debugPrint('[Mashify]   near: "${e.$1['trackName']}" (${e.$1['duration']}s) '
@@ -201,6 +227,27 @@ class LyricsService {
       }
     }
     return (best != null && bestDiff <= tol) ? best : null;
+  }
+
+  static Future<Map<String, dynamic>?> _get(Map<String, String> params) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final uri = Uri.https('lrclib.net', '/api/get', params);
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 8));
+      req.headers.set(HttpHeaders.userAgentHeader, 'Mashify/1.2 (personal player)');
+      final res = await req.close().timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) {
+        await res.drain<void>();
+        return null;
+      }
+      final body = await res.transform(utf8.decoder).join();
+      final j = jsonDecode(body);
+      return j is Map<String, dynamic> ? j : null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   static Future<List<Map<String, dynamic>>> _search(Map<String, String> params) async {

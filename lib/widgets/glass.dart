@@ -239,3 +239,59 @@ Future<T?> showGlassMenu<T>(BuildContext context, List<GlassMenuItem<T>> items) 
     },
   );
 }
+
+
+/// Halka glass look — shader/blur chhara (scroll er bhitor e use korar jonno, lag kore na).
+class GlassLite extends StatelessWidget {
+  const GlassLite({super.key, required this.child, this.radius = 20, this.tint});
+
+  final Widget child;
+  final double radius;
+  final Color? tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(radius);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: r,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white.withValues(alpha: 0.20),
+            Colors.white.withValues(alpha: 0.06),
+          ],
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 1),
+      ),
+      child: Stack(
+        children: [
+          if (tint != null)
+            Positioned.fill(
+              child: DecoratedBox(decoration: BoxDecoration(color: tint, borderRadius: r)),
+            ),
+          child,
+          // upor-er specular highlight line
+          Positioned(
+            top: 0,
+            left: radius,
+            right: radius,
+            height: 1,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: [
+                    Colors.white.withValues(alpha: 0),
+                    Colors.white.withValues(alpha: 0.7),
+                    Colors.white.withValues(alpha: 0),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

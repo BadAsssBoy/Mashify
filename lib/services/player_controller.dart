@@ -12,6 +12,7 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../models/track.dart';
+import 'chunked_source.dart';
 import 'audio_handler.dart';
 import 'library_controller.dart';
 import 'lyrics_service.dart';
@@ -244,6 +245,9 @@ class PlayerController extends ChangeNotifier {
         duration: v.duration,
       );
 
+  /// Chunked e 403 pawa gaan gulo — oigulo sorasori stream e baje.
+  final Set<String> _noChunk = {};
+
   /// Stream link ber kore player e dey. [start] dile oi position theke shuru (recovery).
   /// true = baja shuru hoyeche.
   Future<bool> _startSource(Track v, MediaItem item, int token,
@@ -257,20 +261,47 @@ class PlayerController extends ChangeNotifier {
               .newPipeStreams(v.id, force: force || attempt == 1)
               .timeout(const Duration(seconds: 40));
           debugPrint('[Mashify] ${v.id} newpipe: ${streams.length} audio streams (try ${attempt + 1})');
-          for (final s in streams.take(2)) {
+          // 1) chunked (chhoto tukro) 2) sorasori link — prothom ta fail korle porer ta
+          final top = streams.take(2).toList();
+          // Ei gaan er chunk 403 dhorle porer bar (recovery shoho) sorasori link e jabo
+          final skipChunk = _noChunk.contains(v.id);
+          final candidates = <(NpStream, bool)>[
+            if (top.isNotEmpty && !skipChunk) (top[0], true),
+            if (top.isNotEmpty) (top[0], false),
+            if (top.length > 1) (top[1], false),
+          ];
+          for (final (s, chunked) in candidates) {
             if (token != _token) return false;
             try {
+              final AudioSource src = chunked
+                  ? ChunkedHttpSource(
+                      url: s.url,
+                      headers: s.headers,
+                      mime: s.mime,
+                      tag: item,
+                      onForbidden: () => _noChunk.add(v.id),
+                      refresh: () async {
+                        // notun link ber kori (force) — same format/bitrate hole-i nei, noile chunk size mile na
+                        final fresh = await yt.newPipeStreams(v.id, force: true);
+                        for (final f in fresh) {
+                          if (f.mime == s.mime && f.bitrate == s.bitrate) {
+                            return (url: f.url, headers: f.headers);
+                          }
+                        }
+                        return null;
+                      })
+                  : AudioSource.uri(Uri.parse(s.url), headers: s.headers, tag: item);
               await player
-                  .setAudioSource(AudioSource.uri(Uri.parse(s.url), headers: s.headers, tag: item),
-                      initialPosition: start)
+                  .setAudioSource(src, initialPosition: start)
                   .timeout(const Duration(seconds: 15));
               if (token != _token) return false;
               player.play(); // await korbo na
               ok = true;
+              debugPrint('[Mashify] ${v.id} playing via ${chunked ? "chunked" : "direct"} stream');
               break;
             } catch (e) {
               lastError = e;
-              debugPrint('[Mashify] ${v.id} player failed: $e');
+              debugPrint('[Mashify] ${v.id} player failed (${chunked ? "chunked" : "direct"}): $e');
               try {
                 await player.stop();
               } catch (_) {}
@@ -324,6 +355,7 @@ class PlayerController extends ChangeNotifier {
 
     yt.playbackStart();
     try {
+      yt.prefetch(v.id); // link ber kora shuru, stop() er jonno opekkha na kore
       await player.stop();
       final item = _itemFor(v);
       handler?.setItem(item);
