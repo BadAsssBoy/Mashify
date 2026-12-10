@@ -22,7 +22,7 @@ class Playlist {
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'tracks': [for (final t in tracks) t.toJson()]};
 }
 
-/// Liked songs, playlists ar recently played — phone e save thake.
+/// Liked songs, playlists and recently played: saved on the phone.
 class LibraryController extends ChangeNotifier {
   LibraryController._(this._prefs);
 
@@ -38,11 +38,11 @@ class LibraryController extends ChangeNotifier {
   final List<Playlist> playlists = [];
   final List<String> searches = [];
 
-  /// Home section er last gaan list — app khulei sathe sathe dekhate.
+  /// Last song list of the Home sections, so it shows immediately when the app opens.
   final Map<String, List<Track>> homeCache = {};
   final Map<String, int> _homeTs = {};
 
-  /// Cache koto purono (nei hole null).
+  /// How old the cache is (null if there is none).
   Duration? homeAge(String key) {
     final t = _homeTs[key];
     if (t == null) return null;
@@ -109,7 +109,7 @@ class LibraryController extends ChangeNotifier {
   // ---------- Liked ----------
   bool isLiked(String id) => liked.any((t) => t.id == id);
 
-  /// Notun state return kore (true = ekhon liked)
+  /// Returns the new state (true = now liked)
   bool toggleLike(Track t) {
     final i = liked.indexWhere((x) => x.id == t.id);
     final nowLiked = i < 0;
@@ -142,7 +142,7 @@ class LibraryController extends ChangeNotifier {
     _save();
   }
 
-  /// Home er cache muche dey — porer bar Home khulle notun kore load hobe.
+  /// Clears the Home cache; Home loads fresh the next time it opens.
   void clearHomeCache() {
     homeCache.clear();
     _homeTs.clear();
@@ -150,7 +150,7 @@ class LibraryController extends ChangeNotifier {
     _prefs?.remove(_homeTsKey);
   }
 
-  // ---------- Home cache (notify kore na) ----------
+  // ---------- Home cache (doesn't notify listeners) ----------
   void saveHome(String key, List<Track> tracks) {
     homeCache[key] = tracks;
     _homeTs[key] = DateTime.now().millisecondsSinceEpoch;
@@ -227,11 +227,11 @@ class LibraryScope extends InheritedNotifier<LibraryController> {
   const LibraryScope({super.key, required LibraryController library, required super.child})
       : super(notifier: library);
 
-  /// Change hole rebuild hobe
+  /// Rebuilds when it changes
   static LibraryController of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<LibraryScope>()!.notifier!;
 
-  /// Shudhu action er jonno
+  /// Only for actions
   static LibraryController read(BuildContext context) =>
       context.getInheritedWidgetOfExactType<LibraryScope>()!.notifier!;
 }

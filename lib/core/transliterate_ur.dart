@@ -1,5 +1,5 @@
-/// Urdu / Arabic-script lekha ke English letter e (Roman Urdu) convert kore — offline fallback.
-/// Urdu te chhoto vowel lekha hoy na, tai eta ekta anumanik (approximate) conversion.
+/// Converts Urdu / Arabic-script text to English letters (Roman Urdu) — offline fallback.
+/// Urdu doesn't write short vowels, so this is only an approximate conversion.
 library;
 
 bool hasArabicScript(String s) {
@@ -80,14 +80,14 @@ String _word(String w) {
       toks.add(_Tok('a', false));
     } else if (ch == 'ّ') {
       final l = last();
-      if (l != null && l.cons) toks.add(_Tok(l.s, true)); // shadda = double
+      if (l != null && l.cons) toks.add(_Tok(l.s, true)); // shadda = doubled consonant
     }
-    // baki (sukun, ইত্যাদি) bad
+    // the rest (sukun, etc.) is ignored
   }
   final out = StringBuffer();
   for (var i = 0; i < toks.length; i++) {
     out.write(toks[i].s);
-    // duto consonant er majhe 'a' (shobdo er shesh e na)
+    // insert 'a' between two consonants (not at the end of a word)
     if (toks[i].cons && i + 1 < toks.length && toks[i + 1].cons && toks[i].s != toks[i + 1].s) {
       out.write('a');
     }

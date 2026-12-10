@@ -5,14 +5,14 @@ import 'package:just_audio/just_audio.dart';
 
 import 'player_controller.dart';
 
-/// Notification / lock screen / control center er jonno bridge.
-/// Previous - Play/Pause - Next button ar seek shob ekhane theke app er queue te jay.
+/// Bridge for the notification / lock screen / control center.
+/// Previous, Play/Pause, Next and seek all go from here to the app's queue.
 class MashifyHandler extends BaseAudioHandler with SeekHandler {
   MashifyHandler(this._c) {
     final p = _c.player;
     p.playbackEventStream.listen((_) => _broadcast());
     p.playerStateStream.listen((_) => _broadcast());
-    _c.addListener(_broadcast); // queue / loading change hole
+    _c.addListener(_broadcast); // when the queue / loading state changes
   }
 
   final PlayerController _c;
@@ -49,7 +49,7 @@ class MashifyHandler extends BaseAudioHandler with SeekHandler {
     ));
   }
 
-  /// Notun gaan shuru hole notification e title/artwork update.
+  /// Updates the notification title/artwork when a new song starts.
   void setItem(MediaItem item) => mediaItem.add(item);
 
   @override
@@ -73,7 +73,7 @@ class MashifyHandler extends BaseAudioHandler with SeekHandler {
     await super.stop();
   }
 
-  /// Recent apps theke app kete dile gaan o bondho hobe.
+  /// Swiping the app away from recents also stops the music.
   @override
   Future<void> onTaskRemoved() => stop();
 }

@@ -6,9 +6,9 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
-/// YouTube/Spotify er moto "chunked streaming": gaan ta ekbare na niye chhoto chhoto
-/// tukro (range request) kore ane. Ekta tukro ana cholar shomoy porer tukro-ta age theke
-/// request kora thake (pipeline), tai throttle ba network er ekta atke gele-o gaan thame na.
+/// YouTube/Spotify-style "chunked streaming": instead of fetching the whole song at once, it
+/// fetches small pieces (range requests). While one piece is being read, the next one is
+/// already requested (pipelined), so playback keeps going even if YouTube throttles or the network stalls.
 class ChunkedHttpSource extends StreamAudioSource {
   ChunkedHttpSource({
     required this.url,
@@ -25,11 +25,11 @@ class ChunkedHttpSource extends StreamAudioSource {
   final String mime;
   final int chunkSize;
 
-  /// Chunk request 403 diye shesh porjonto fail korle (ei gaan er link chunked e cholbe na) dake.
+  /// Called when a chunk request finally fails with 403 (this song's link won't work with chunked streaming).
   final VoidCallback? onForbidden;
 
-  /// Link expire/403 hole notun link (same quality) ene dey — YouTube/Spotify er moto
-  /// gaan na thamiye chalu rakhar jonno.
+  /// Provides a fresh link (same quality) after an expiry/403, so playback
+  /// continues without stopping, like YouTube/Spotify.
   final Future<({String url, Map<String, String> headers})?> Function()? refresh;
   Future<void>? _refreshing;
   var _refreshes = 0;
@@ -62,7 +62,7 @@ class ChunkedHttpSource extends StreamAudioSource {
 
   int? _len;
 
-  /// Total file size: URL er `clen=` theke, na thakle ekta chhoto request kore.
+  /// Total file size: from `clen=` in the URL, otherwise from a small probe request.
   Future<int> _length() async {
     final cached = _len;
     if (cached != null) return cached;
@@ -81,12 +81,12 @@ class ChunkedHttpSource extends StreamAudioSource {
     return _len = total;
   }
 
-  /// [from]..[toIncl] (dutoi included) bytes ane. Fail korle 4 bar chesta kore.
+  /// Fetches bytes [from]..[toIncl] (both inclusive). Retries up to 4 times on failure.
   Future<Uint8List> _fetch(int from, int toIncl) async {
     Object? err;
     for (var attempt = 0; attempt < 4; attempt++) {
       try {
-        // prothom 2 bar Range header, tarpor YouTube er nijer `range=` query param
+        // first 2 tries use the Range header, then YouTube's own `range=` query param
         final useQuery = attempt >= 2;
         final uri = Uri.parse(useQuery ? '$url&range=$from-$toIncl' : url);
         final req = await _http.getUrl(uri).timeout(const Duration(seconds: 15));
@@ -103,7 +103,7 @@ class ChunkedHttpSource extends StreamAudioSource {
           b.add(c);
         }
         var data = b.takeBytes();
-        // Server Range manle na (200 + puro file) hole nijei kete nei
+        // if the server ignores Range (200 + whole file), slice it ourselves
         if (res.statusCode == 200 && (from > 0 || data.length > toIncl - from + 1)) {
           final end = math.min(toIncl + 1, data.length);
           if (from >= end) throw const HttpException('range out of file');
@@ -137,16 +137,16 @@ class ChunkedHttpSource extends StreamAudioSource {
   }
 
   Stream<List<int>> _stream(int from, int to) async* {
-    // prothom tukro chhoto (128 KiB) — gaan prai sathe sathe shuru hoy; porerguloy 1 MiB
+    // first chunk is small (128 KiB) so playback starts almost instantly; the rest are 1 MiB
     Future<Uint8List> kick(int p) =>
         _fetch(p, math.min(p + (p == from ? 128 * 1024 : chunkSize), to) - 1);
     var pos = from;
     Future<Uint8List>? next = pos < to ? kick(pos) : null;
-    next?.then<void>((_) {}, onError: (_) {}); // seek e cancel hole unhandled error na ashe
+    next?.then<void>((_) {}, onError: (_) {}); // so a cancelled request on seek doesn't raise an unhandled error
     while (pos < to) {
       final data = await next!;
       final got = pos + data.length;
-      // porer tukro age theke request — gaan chalar shomoy-i download hote thake
+      // the next chunk is requested ahead of time, so it downloads while the song plays
       next = got < to ? kick(got) : null;
       next?.then<void>((_) {}, onError: (_) {});
       yield data;

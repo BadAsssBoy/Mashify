@@ -1,6 +1,6 @@
 #!/bin/bash
-# Figtree font (Spotify er moto look) download kore pubspec e boshay.
-# Chalao: cd ~/Desktop/Mashify && bash setup_font.sh
+# Downloads the Figtree font (Spotify-like look) and adds it to pubspec.
+# Run: cd ~/Desktop/Mashify && bash setup_font.sh
 set -e
 cd "$(dirname "$0")"
 mkdir -p assets/fonts

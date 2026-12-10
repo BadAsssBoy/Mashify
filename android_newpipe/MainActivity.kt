@@ -27,7 +27,7 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sur/newpipe")
             .setMethodCallHandler { call, result ->
                 fun run(block: () -> Any?) {
-                    // Network kaj background thread e
+                    // Network work runs on a background thread
                     executor.execute {
                         try {
                             val r = block()
@@ -54,7 +54,7 @@ class MainActivity : AudioServiceActivity() {
                         (getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
                     )
                     "requestIgnoreBattery" -> {
-                        // Background e gaan bondho na howar jonno "always allow" er system dialog
+                        // System dialog for "always allow" so playback isn't stopped in the background
                         try {
                             startActivity(
                                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
@@ -66,7 +66,7 @@ class MainActivity : AudioServiceActivity() {
                         }
                     }
                     "setKeepAwake" -> {
-                        // Gaan bajar shomoy CPU + Wi-Fi ghumate dibe na (background e off howa thekate)
+                        // Keeps CPU and Wi-Fi awake during playback (prevents background sleep)
                         KeepAlive.set(applicationContext, call.argument<Boolean>("on") == true)
                         result.success(true)
                     }
@@ -99,7 +99,7 @@ class MainActivity : AudioServiceActivity() {
                         }
                     }
                     "pinShortcut" -> {
-                        // Home screen e Mashify icon add korar system dialog dekhay
+                        // Shows the system dialog to add the Mashify icon to the home screen
                         try {
                             val ctx = applicationContext
                             if (ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) {
@@ -140,7 +140,7 @@ class MainActivity : AudioServiceActivity() {
     }
 }
 
-/// Background e gaan cholar shomoy CPU ar Wi-Fi jagiye rakhe.
+/// Keeps the CPU and Wi-Fi awake while music plays in the background.
 object KeepAlive {
     private var wake: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null

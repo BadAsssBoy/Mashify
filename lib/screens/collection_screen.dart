@@ -13,7 +13,7 @@ import '../widgets/track_tile.dart';
 
 enum CollectionKind { liked, recents, playlist }
 
-/// Liked Songs / Recently played / ekta playlist er gaan er list.
+/// Songs in Liked Songs / Recently played / a playlist.
 class CollectionScreen extends StatelessWidget {
   const CollectionScreen({super.key, required this.kind, this.playlistId});
 
@@ -51,7 +51,7 @@ class CollectionScreen extends StatelessWidget {
             : Artwork(url: tracks.first.art, fallbackUrl: tracks.first.artFallback, radius: 20);
     }
 
-    // playlist delete hoye gele ei screen theke ber hoye jai
+    // if the playlist was deleted, leave this screen
     if (kind == CollectionKind.playlist && pl == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (context.mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();

@@ -8,7 +8,7 @@ import '../services/player_controller.dart';
 import 'common.dart';
 import 'glass.dart';
 
-/// Niche bhese thaka frosted-glass mini player.
+/// A frosted-glass mini player floating at the bottom.
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
 
@@ -140,7 +140,7 @@ class _PlayButton extends StatelessWidget {
   }
 }
 
-/// Tap + swipe-up duita-i arena chhara (Listener) — tai tap kokhono hariye jay na.
+/// Tap and swipe-up don't use a gesture arena (Listener), so a tap is never lost.
 class _MiniTap extends StatefulWidget {
   const _MiniTap({super.key, required this.onOpen, required this.child});
 

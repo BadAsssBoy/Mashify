@@ -1,6 +1,6 @@
 #!/bin/bash
-# Sur — Android e NewPipe Extractor jure dey
-# Project folder theke chalao:  bash setup_newpipe.sh
+# Sur: connects the NewPipe Extractor on Android
+# Run from the project folder:  bash setup_newpipe.sh
 set -e
 cd "$(dirname "$0")"
 
@@ -111,7 +111,7 @@ else
 fi
 echo "✅ $G"
 
-# ---------- ProGuard (shrink chalu thakleo jeno bhange na) ----------
+# ---------- ProGuard (so it doesn't break even when shrinking is on) ----------
 PG=android/app/proguard-rules.pro
 if ! grep -q "Sur: NewPipe" "$PG" 2>/dev/null; then
   cat >> "$PG" <<'EOF'
@@ -135,3 +135,9 @@ echo "✅ $PG"
 echo ""
 echo "🎉 NewPipe setup shesh. Ekhon chalao:"
 echo "   flutter clean && flutter pub get && flutter run --release"
+
+# Liquid Glass (Flutter GPU) flag
+M=android/app/src/main/AndroidManifest.xml
+if ! grep -q EnableFlutterGPU "$M"; then
+  perl -0pi -e 's#(<application[^>]*>)#$1\n        <meta-data android:name="io.flutter.embedding.android.EnableFlutterGPU" android:value="true"/>#' "$M"
+fi

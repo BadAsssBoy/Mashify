@@ -4,8 +4,8 @@ import 'glass.dart';
 import '../services/update_service.dart';
 import 'track_menu.dart' show toast;
 
-/// Notun version ache kina dekhe; thakle bottom sheet dekhay.
-/// [manual] = user nije "Check for updates" chepechhe (tai "up to date" o bole).
+/// Checks for a new version and shows a bottom sheet if there is one.
+/// [manual] = the user tapped "Check for updates" themselves (so it also says "up to date").
 Future<void> checkForUpdate(BuildContext context, {bool manual = false}) async {
   final messenger = ScaffoldMessenger.of(context);
   UpdateInfo? info;
@@ -25,7 +25,7 @@ Future<void> checkForUpdate(BuildContext context, {bool manual = false}) async {
   await showUpdateSheet(context, info);
 }
 
-/// Notun version er sheet (Version, notes, Later / Update).
+/// Sheet for the new version (Version, notes, Later / Update).
 Future<void> showUpdateSheet(BuildContext context, UpdateInfo info) {
   return showGlassSheet<void>(
     context: context,

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Mashify er jonno nijer release key banay ar APK sign kora set kore.
-# Chalao:  cd ~/Desktop/Mashify && bash setup_signing.sh
+# Creates a release key for Mashify and sets up APK signing.
+# Run:  cd ~/Desktop/Mashify && bash setup_signing.sh
 set -e
 cd "$(dirname "$0")"
 
@@ -33,7 +33,7 @@ fi
 [ -f "$DIR/key.properties.txt" ] || { echo "❌ $DIR/key.properties.txt nei (password hariyeche?)"; exit 1; }
 cp "$DIR/key.properties.txt" android/key.properties
 
-# build.gradle.kts e signing boshano
+# add signing to build.gradle.kts
 if ! grep -q "Mashify release signing" "$G"; then
   cp "$G" "$G.bak3"
   python3 - "$G" <<'PY'
@@ -51,7 +51,7 @@ val keystoreProperties = Properties().apply {
     if (f.exists()) load(FileInputStream(f))
 }
 '''
-# plugins {} block er pore boshate hobe (Gradle er niyom)
+# must go after the plugins {} block (a Gradle rule)
 m=re.search(r"plugins\s*\{.*?\n\}\n", s, re.S)
 if m:
     s=imports+s[:m.end()]+props+s[m.end():]
@@ -77,7 +77,7 @@ else
   echo "ℹ️  build.gradle.kts e age thekei signing ache"
 fi
 
-# git e key jeno na jay
+# keep the key out of git
 touch .gitignore
 for l in "android/key.properties" "*.jks" "*.keystore" "*.bak2" "*.bak3"; do
   grep -qxF "$l" .gitignore || echo "$l" >> .gitignore

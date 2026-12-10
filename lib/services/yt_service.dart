@@ -9,11 +9,11 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../models/track.dart';
 
-/// YouTube theke search ar audio stream ber korar kaj.
+/// Search and audio-stream extraction from YouTube.
 class YtService {
   final yt = YoutubeExplode();
 
-  /// Ekta ekta kore try kora hoy. YouTube kono client block korle porer ta kaj korbe.
+  /// Tried one at a time. If YouTube blocks one client, the next one works.
   static final _clients = [
     YoutubeApiClient.android,
     YoutubeApiClient.androidVr,
@@ -21,7 +21,7 @@ class YtService {
     YoutubeApiClient.tv,
   ];
 
-  // Ekshathe onek search pathale YouTube block kore — background search gulo 3 ta kore.
+  // YouTube blocks many simultaneous searches, so background searches run 3 at a time.
   static const _maxConcurrent = 1;
   int _active = 0;
   final _waiters = Queue<Completer<void>>();
@@ -33,7 +33,7 @@ class YtService {
     }
     final c = Completer<void>();
     _waiters.add(c);
-    await c.future; // slot hand-off hoye ashe
+    await c.future; // the slot is handed off
   }
 
   void _release() {
@@ -44,7 +44,7 @@ class YtService {
     }
   }
 
-  // Google IP block korle kichukkhon search bondho rakhi (aro request pathale block barhe).
+  // If Google blocks the IP, pause searching for a while (more requests make the block worse).
   DateTime? _blockedUntil;
   DateTime _lastBg = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -58,8 +58,8 @@ class YtService {
         m.contains('SearchPage');
   }
 
-  /// Search 2 bar-er beshi try kore na; block dhorle circuit breaker on.
-  /// [priority] = user nije search korle line e darabe na, kintu block thakle o fail.
+  /// Doesn't retry a search more than twice; when blocked, the circuit breaker turns on.
+  /// [priority] = a user-initiated search doesn't wait in line, but still fails while blocked.
   Future<SearchFeed> feed(String query, {bool priority = false, bool music = false}) async {
     if (Platform.isAndroid) return _npFeedLimited(query, priority, music);
     if (searchBlocked) throw SearchBlockedException();
@@ -67,7 +67,7 @@ class YtService {
     try {
       if (searchBlocked) throw SearchBlockedException();
       if (!priority) {
-        // background request gulor majhe 600ms gap
+        // 600ms gap between background requests
         final gap = DateTime.now().difference(_lastBg);
         if (gap < const Duration(milliseconds: 600)) {
           await Future.delayed(const Duration(milliseconds: 600) - gap);
@@ -86,7 +86,7 @@ class YtService {
             debugPrint('[Mashify] Google is limiting this network — search paused 15 min');
             throw SearchBlockedException();
           }
-          if (e is FormatException) break; // retry kore lav nei
+          if (e is FormatException) break; // retrying doesn't help
           await Future.delayed(Duration(milliseconds: 900 * (attempt + 1)));
         }
       }
@@ -96,7 +96,7 @@ class YtService {
     }
   }
 
-  /// Gaan resolve hocche mane background search ekhon thamo (nahole stream link atke jay).
+  /// A song is being resolved, so pause background searches (otherwise the stream link stalls).
   int _playbackBusy = 0;
   void playbackStart() => _playbackBusy++;
   void playbackEnd() {
@@ -117,12 +117,12 @@ class YtService {
     }
   }
 
-  /// Android: NewPipe (InnerTube API) diye search. Max 2 try, 1 ta ekshathe.
+  /// Android: search via NewPipe (InnerTube API). At most 2 tries, 1 at a time.
   Future<SearchFeed> _npFeed(String query, [bool music = false]) async {
     Object? last;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        // music = YouTube Music "Songs" (Topic) search; na hole ager moto "official audio"
+        // music = YouTube Music "Songs" (Topic) search; otherwise "official audio" as before
         final r = await _newPipe.invokeMapMethod<String, dynamic>(
             'search', {'q': (music && attempt == 1) ? '$query official audio' : query, 'music': music && attempt == 0});
         return SearchFeed.fromNp(r ?? const {});
@@ -149,19 +149,19 @@ class YtService {
 
   Future<List<Video>> search(String query) async {
     final results = await yt.search.search(query);
-    // Live stream ar duration chara item bad
+    // Skip live streams and items with no duration
     return results.where((v) => !v.isLive && v.duration != null).toList();
   }
 
-  /// Protiti client theke paowa best audio stream ekta ekta kore dey.
-  /// Player ekta play korte na parle porer ta try kore.
+  /// Returns the best audio stream from each client, one by one.
+  /// If the player can't play one, the next is tried.
   Stream<AudioOnlyStreamInfo> audioStreams(VideoId id) async* {
     final seen = <String>{};
     for (var i = 0; i < _clients.length; i++) {
       try {
         final manifest = await yt.videos.streamsClient.getManifest(id, ytClients: [_clients[i]]);
         var audio = manifest.audioOnly.toList();
-        // iOS AVPlayer webm/opus play kore na, tai mp4 (m4a/AAC) lagbe
+        // iOS AVPlayer can't play webm/opus, so mp4 (m4a/AAC) is needed
         if (Platform.isIOS) {
           audio = audio.where((s) => s.container == StreamContainer.mp4).toList();
         }
@@ -184,7 +184,7 @@ class YtService {
   // ---------- Android: NewPipe Extractor (Kotlin side) ----------
   static const _newPipe = MethodChannel('sur/newpipe');
 
-  /// NewPipe theke audio stream gulo (best quality age), sathe dorkari headers.
+  /// Audio streams from NewPipe (best quality first), with the required headers.
   Future<List<NpStream>> _fetchNewPipe(String id) async {
     final raw = await _newPipe.invokeListMethod<Map>('audioStreams', {'id': id}) ?? [];
     return raw
@@ -200,16 +200,19 @@ class YtService {
   final _npCache = <String, _NpEntry>{};
   final _npInflight = <String, Future<List<NpStream>>>{};
 
-  /// Stream link 2 ghonta cache thake — ekbar resolve hole porer bar sathe sathe baje.
+  /// Stream links are cached for 2 hours: once resolved, the next play is instant.
   Future<List<NpStream>> newPipeStreams(String id, {bool force = false}) {
     final c = _npCache[id];
     if (!force && c != null && DateTime.now().difference(c.at) < const Duration(minutes: 40)) {
       return Future.value(c.streams);
     }
     if (force) {
-      _npInflight.remove(id); // atke thaka purono request e join korbo na
+      _npInflight.remove(id); // don't join an old request that is stuck
       _npCache.remove(id);
     }
+    // Already resolving? Join it instead of starting a second native extraction.
+    final running = _npInflight[id];
+    if (running != null) return running;
     final sw = Stopwatch()..start();
     late final Future<List<NpStream>> f;
     f = _fetchNewPipe(id).timeout(const Duration(seconds: 30)).then((s) {
@@ -222,13 +225,13 @@ class YtService {
     return _npInflight[id] ??= f;
   }
 
-  /// Porer gaan age theke resolve kore rakhi (Android).
+  /// Resolves the next song's link in advance (Android).
   void prefetch(String id) {
     if (!Platform.isAndroid) return;
     newPipeStreams(id).then((_) {}, onError: (_) {});
   }
 
-  /// Library nije audio download korte pare kina, prothom kichu byte niye dekhe.
+  /// Checks whether the library can download the audio, by fetching a few bytes first.
   Future<bool> probe(AudioOnlyStreamInfo info) async {
     try {
       final first = await yt.videos.streamsClient
@@ -267,8 +270,8 @@ class NpStream {
   final Map<String, String> headers;
 }
 
-/// Audio bytes library nije download kore player ke dey.
-/// (YouTube player er sorasori request block kore, kintu library er request ney.)
+/// The library downloads the audio bytes itself and hands them to the player.
+/// (YouTube blocks the player's direct request, but accepts the library's request.)
 class YtAudioSource extends StreamAudioSource {
   YtAudioSource(this._yt, this._info, {super.tag});
 
@@ -289,7 +292,7 @@ class YtAudioSource extends StreamAudioSource {
     );
   }
 
-  /// Seek korle shuru theke porjonto bytes bad diye dorkari ongsho dey.
+  /// On seek, skips bytes from the start and returns just the needed part.
   static Stream<List<int>> _slice(Stream<List<int>> src, int start, int end) async* {
     var pos = 0;
     try {
@@ -310,7 +313,7 @@ class YtAudioSource extends StreamAudioSource {
   }
 }
 
-/// Search result + niche scroll korle porer page load kora (infinite scroll).
+/// Loads the next page of a search result when scrolling down (infinite scroll).
 class SearchFeed {
   SearchFeed._();
 
@@ -357,7 +360,7 @@ class SearchFeed {
     }
   }
 
-  /// Notun gaan pawa gele true.
+  /// True if new songs were found.
   Future<bool> more() async {
     if (exhausted) return false;
     if (_np) {

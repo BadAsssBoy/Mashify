@@ -7,7 +7,7 @@ import '../services/player_controller.dart';
 import 'common.dart';
 import 'track_menu.dart';
 
-/// Spotify / YT Music er moto horizontal carousel.
+/// Spotify / YT Music-style horizontal carousel.
 class SectionRow extends StatelessWidget {
   const SectionRow({
     super.key,
@@ -24,7 +24,7 @@ class SectionRow extends StatelessWidget {
   final void Function(int index) onPlay;
   final bool failed;
   final VoidCallback? onRetry;
-  final VoidCallback? onSeeAll; // "See all" — pura category
+  final VoidCallback? onSeeAll; // "See all": the whole category
 
   @override
   Widget build(BuildContext context) {

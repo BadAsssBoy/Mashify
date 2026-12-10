@@ -17,7 +17,7 @@ import '../widgets/track_menu.dart';
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({super.key});
 
-  /// Niche theke slide kore uthe ashe (Apple Music / Spotify style)
+  /// Slides up from the bottom (Apple Music / Spotify style)
   static void open(BuildContext context) {
     HapticFeedback.lightImpact();
     Navigator.of(context).push(PageRouteBuilder(
@@ -38,12 +38,12 @@ class NowPlayingScreen extends StatefulWidget {
 
 class _NowPlayingScreenState extends State<NowPlayingScreen> {
   bool _lyrics = false;
-  bool _heart = false; // double tap like animation
+  bool _heart = false; // double-tap like animation
 
   void _doubleTapLike(Track v) {
     final lib = LibraryScope.read(context);
     HapticFeedback.mediumImpact();
-    if (!lib.isLiked(v.id)) lib.toggleLike(v); // already liked hole unlike hoy na
+    if (!lib.isLiked(v.id)) lib.toggleLike(v); // an already liked song isn't unliked
     setState(() => _heart = true);
     Future<void>.delayed(const Duration(milliseconds: 750), () {
       if (mounted) setState(() => _heart = false);
@@ -71,7 +71,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Thumbnail er rong onujayi ambient background (gaan bodlale rong dhire dhire bodlay)
+            // Ambient background based on the thumbnail color (the color changes slowly when the song changes)
             _AmbientBackdrop(colors: [cs.primary, cs.secondary, cs.tertiary]),
             SafeArea(
               child: Padding(
@@ -101,7 +101,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                         ),
                       ],
                     ),
-                    // ---------- Artwork (jotota jayga ache totota boro) ----------
+                    // ---------- Artwork (as large as the space allows) ----------
                     Expanded(
                       child: _lyrics
                           ? LyricsView(track: v, player: c.player)
@@ -586,7 +586,7 @@ class _Controls extends StatelessWidget {
   }
 }
 
-/// Thumbnail er char pashe RGB loading bar — gaan er duration onujayi bhore.
+/// RGB loading bar around the thumbnail: fills according to the song's duration.
 class _RgbProgressFrame extends StatefulWidget {
   const _RgbProgressFrame({required this.player, required this.child, this.radius = 28});
 
@@ -662,7 +662,7 @@ class _RgbBorderPainter extends CustomPainter {
     final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius - w / 2));
     final full = Path()..addRRect(rrect);
 
-    // halka track
+    // faint track
     canvas.drawPath(
       full,
       Paint()
@@ -672,7 +672,7 @@ class _RgbBorderPainter extends CustomPainter {
     );
     if (progress <= 0) return;
 
-    // progress ongsho (top-left theke ghorir kata)
+    // progress part (clockwise from the top-left)
     final metric = full.computeMetrics().first;
     final part = metric.extractPath(0, metric.length * progress);
 
@@ -707,7 +707,7 @@ class _RgbBorderPainter extends CustomPainter {
       old.progress != progress || old.spin != spin || old.radius != radius;
 }
 
-/// Rong ke gaadho/deep kora — pastel rong kalo background e dhuye jay.
+/// Deepens a color: pastel colors wash out against a black background.
 Color _deepen(Color c, {double minSat = 0.6, double light = 0.36}) {
   final h = HSLColor.fromColor(c);
   return h
@@ -716,8 +716,8 @@ Color _deepen(Color c, {double minSat = 0.6, double light = 0.36}) {
       .toColor();
 }
 
-/// Thumbnail er rong diye banano ambient background: kalo base + 3 ta boro rongin alo,
-/// jara dhire dhire nore. Gaan bodlale rong smooth bhabe bodlay.
+/// Ambient background built from the thumbnail colors: a black base + 3 large colored lights
+/// that drift slowly. Colors change smoothly when the song changes.
 class _AmbientBackdrop extends StatefulWidget {
   const _AmbientBackdrop({required this.colors});
 
@@ -773,7 +773,7 @@ class _AmbientBackdropState extends State<_AmbientBackdrop> with SingleTickerPro
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // base: primary rong er onek gaadho kalo
+          // base: a much deeper, darker version of the primary color
           TweenAnimationBuilder<Color?>(
             tween: ColorTween(end: Color.lerp(Colors.black, deep[0], 0.28)),
             duration: const Duration(milliseconds: 1400),
@@ -782,7 +782,7 @@ class _AmbientBackdropState extends State<_AmbientBackdrop> with SingleTickerPro
           blob(0, (t) => Alignment(-0.9 + 0.35 * math.sin(t), -0.8 + 0.25 * math.cos(t)), 640, 0.95),
           blob(1, (t) => Alignment(1.0 + 0.3 * math.cos(t), -0.1 + 0.3 * math.sin(t)), 600, 0.85),
           blob(2, (t) => Alignment(-0.2 + 0.5 * math.sin(t + 2), 0.9 + 0.2 * math.cos(t)), 640, 0.8),
-          // niche por-porar jonno kalo gradient
+          // black gradient at the bottom
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(

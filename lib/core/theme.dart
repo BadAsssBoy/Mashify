@@ -6,7 +6,7 @@ class AppTheme {
   static const seed = Color(0xFF8B6CFF);
   static const background = Color(0xFF0A0A0F);
 
-  /// Spotify er font er sabcheye kachakachi free font (Figtree). setup_font.sh diye boshe.
+  /// The closest free font to Spotify's (Figtree). Installed by setup_font.sh.
   static const appFont = 'Figtree';
 
   static bool get isIOS => defaultTargetPlatform == TargetPlatform.iOS;
@@ -14,7 +14,7 @@ class AppTheme {
   static ThemeData dark([ColorScheme? dynamicScheme]) {
     final base = dynamicScheme ??
         ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark);
-    // Accent gaan onujayi bodlay, kintu background shob shomoy deep black thake
+    // The accent follows the song, but the background always stays deep black
     final cs = base.copyWith(
       surface: background,
       surfaceContainerLow: const Color(0xFF121219),
@@ -35,7 +35,7 @@ class AppTheme {
       brightness: Brightness.dark,
       colorScheme: cs,
       scaffoldBackgroundColor: background,
-      // iOS e ripple nei (native feel), Android e Material sparkle
+      // no ripple on iOS (native feel), Material sparkle on Android
       splashFactory: isIOS ? NoSplash.splashFactory : InkSparkle.splashFactory,
       textTheme: text.copyWith(
         displaySmall: text.displaySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -1),

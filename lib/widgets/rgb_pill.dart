@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'glass.dart';
 
-/// Spotify "Wrapped" er moto dark pill — chare ghurte thaka RGB border.
+/// Spotify "Wrapped"-style dark pill: an RGB border that rotates around it.
 class RgbPill extends StatefulWidget {
   const RgbPill({super.key, required this.label, required this.onTap, this.icon, this.delay = Duration.zero});
 
@@ -13,7 +13,7 @@ class RgbPill extends StatefulWidget {
   final VoidCallback onTap;
   final IconData? icon;
 
-  /// Page khulle ekta ekta kore bhese ashar delay
+  /// Delay before items appear one by one when the page opens
   final Duration delay;
 
   @override
@@ -66,7 +66,7 @@ class _RgbPillState extends State<RgbPill> with SingleTickerProviderStateMixin {
         widget.onTap();
       },
       child: AnimatedScale(
-        // Spotify er moto: chaple dhire chhoto hoy, chharle spring diye lafay
+        // Spotify style: shrinks slowly on press, springs back on release
         scale: _down ? 0.96 : 1,
         duration: Duration(milliseconds: _down ? 110 : 320),
         curve: _down ? Curves.easeOut : Curves.easeOutBack,
@@ -109,7 +109,7 @@ class _PillBorderPainter extends CustomPainter {
 
   final double t;
 
-  // Wrapped button er screenshot theke: upore violet + sky-blue, bam/niche-dan e olive-sobuj
+  // From the Wrapped button screenshot: violet + sky blue at the top, olive green at the bottom left/right
   static const _colors = <Color>[
     Color(0xFF8E7CF3), // violet
     Color(0xFF7FD1F2), // sky blue

@@ -5,7 +5,7 @@ final _noise = RegExp(
   caseSensitive: false,
 );
 
-/// App er nijer gaan model. Storage e rakha jay, YouTube library theke alada.
+/// The app's own song model. Can be stored locally, separate from the YouTube library.
 class Track {
   const Track({required this.id, required this.title, required this.author, this.durationMs});
 
@@ -32,16 +32,16 @@ class Track {
 
   Duration? get duration => durationMs == null ? null : Duration(milliseconds: durationMs!);
 
-  /// List er jonno choto thumbnail
+  /// Small thumbnail for lists
   String get thumb => 'https://i.ytimg.com/vi/$id/mqdefault.jpg';
 
-  /// Now Playing er boro artwork (na thakle artFallback)
+  /// Large artwork for Now Playing (falls back to artFallback)
   String get art => 'https://i.ytimg.com/vi/$id/maxresdefault.jpg';
   String get artFallback => 'https://i.ytimg.com/vi/$id/hqdefault.jpg';
 
   String get link => 'https://youtu.be/$id';
 
-  /// "(Official Video)", "[Lyrics]" egulo bad diye porishkar title
+  /// Title with "(Official Video)", "[Lyrics]" etc. removed
   String get cleanTitle {
     final t = title.replaceAll(_noise, '').trim();
     return t.isEmpty ? title : t;

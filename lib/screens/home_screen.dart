@@ -26,8 +26,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMixin {
-  /// (title, [search query gulo]) — prothom ta fail korle porer ta try hoy.
-  /// Sob fail korle section ta nijei lukiye jay.
+  /// (title, [search queries]): if the first fails, the next is tried.
+  /// If all fail, the section hides itself.
   static const _sections = <(String, List<String>)>[
     ('Trending now', ['bangla top songs', 'new bangla songs', 'bangla gaan']),
     ('Bangladeshi Music', ['bangladeshi songs', 'bangladesh new song', 'bangladeshi band songs', 'dhallywood songs', 'bd top songs']),
@@ -46,12 +46,12 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   static const _discoverKey = '__discover';
 
   final _scroll = ScrollController();
-  // All / Music — dui tab er data alada rakha hoy
+  // All / Music: the data for the two tabs is kept separately
   bool _music = false;
   final Map<int, List<Track>> _dataAll = {}, _dataMusic = {};
   final Set<int> _failedAll = {}, _failedMusic = {};
   final Map<int, String> _usedAll = {}, _usedMusic = {};
-  final Set<int> _reqAll = {}, _reqMusic = {}; // kon section load shuru hoyeche
+  final Set<int> _reqAll = {}, _reqMusic = {}; // which sections have started loading
   Map<int, List<Track>> get _data => _music ? _dataMusic : _dataAll;
   Set<int> get _failed => _music ? _failedMusic : _failedAll;
   Map<int, String> get _usedQuery => _music ? _usedMusic : _usedAll;
@@ -63,9 +63,9 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   SearchFeed? _feed;
   bool _feedLoading = false;
   bool _feedFailed = false;
-  int _gen = 0; // refresh korle purono result bad dite
-  int _feedGen = 0; // tab bodlale / refresh e feed purono result bad dite
-  int _forceGen = -1; // pull-to-refresh hole cache TTL ignore
+  int _gen = 0; // on refresh, discard old results
+  int _feedGen = 0; // on tab switch / refresh, discard old feed results
+  int _forceGen = -1; // on pull-to-refresh, ignore the cache TTL
   static const _ttl = Duration(hours: 8);
 
   @override
@@ -77,7 +77,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    // Ager bar er gaan gulo sathe sathe dekhai — background e notun load hoy
+    // Show the previous songs immediately; new ones load in the background
     final cache = LibraryScope.read(context).homeCache;
     for (var i = 0; i < _sections.length; i++) {
       final c = cache[_key(i, false)];
@@ -94,7 +94,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     super.dispose();
   }
 
-  /// Section gulo screen e ashle tabei load hoy (lazy), tai home druto khole.
+  /// Sections load lazily when they scroll into view, so Home opens fast.
   void _ensure(int i) {
     if (_requested.add(i)) _loadSection(i, _gen, _music);
   }
@@ -124,7 +124,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  // ---- Music tab: shudhu audio release (Topic channel / Official Audio / Lyric) ----
+  // ---- Music tab: only audio releases (Topic channel / Official Audio / Lyric) ----
   static final _audioRe = RegExp(r'official audio|\(audio\)|\[audio\]|\baudio\b|lyric', caseSensitive: false);
   static final _videoishRe = RegExp(
       r'official video|music video|video song|full video|trailer|teaser|reaction|\blive\b|concert|making of|behind the scenes|interview|shorts|episode|podcast|jukebox|nonstop|mashup',
@@ -132,7 +132,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   static bool _isAudio(Track t) => t.author.endsWith('- Topic') || _audioRe.hasMatch(t.title);
   static bool _isVideoish(Track t) => _videoishRe.hasMatch(t.title);
 
-  /// Compilation / album / playlist type video — Music tab e gaan chai, collection na.
+  /// Compilation / album / playlist style videos: the Music tab wants single songs, not collections.
   static final _compRe = RegExp(
       r'best of|top \d+|\d+\s*(best|top)|non ?stop|jukebox|collection|all songs|hit songs|top songs|hits|songs\b|playlist|album|\bmix\b|mashup|\bvol\b|part \d+|\bepisode',
       caseSensitive: false);
@@ -154,21 +154,21 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
       _feed = null;
       _feedFailed = false;
     });
-    // section gulo notun key paye nijei abar load hobe
+    // sections get a new key, so they reload on their own
     await Future<void>.delayed(const Duration(milliseconds: 700));
   }
 
-  /// Gaan-er moto choto video gulo agey (mix/live bad), kom hole sob dekhai.
-  /// Music tab e: "official audio" diye khoja ar shudhu audio release rakha.
+  /// Song-length videos first (no mixes/live); if too few, show everything.
+  /// In the Music tab: search with "official audio" and keep only audio releases.
   Future<List<Track>> _fetch(String query, bool music) async {
-    // Android: YouTube Music "Songs" search (Topic/release kora audio). iOS: "official audio" + filter.
+    // Android: YouTube Music "Songs" search (Topic/released audio). iOS: "official audio" + filter.
     final native = defaultTargetPlatform == TargetPlatform.android;
     final f = await _yt.feed(music && !native ? '$query official audio' : query, music: music);
     var all = f.items;
     debugPrint('[Mashify] fetch "$query" music=$music -> ${all.length}: '
         '${all.take(4).map((t) => '${t.cleanTitle} (${t.author})').join(' | ')}');
     if (music) {
-      // Music tab: shudhu ekta ekta gaan. Fallback e compilation/video dhukte dibo na.
+      // Music tab: single songs only. Compilations/videos must not slip in via a fallback.
       all = all.where(_isSingleSong).toList();
       if (!native) {
         final strict = all.where(_isAudio).toList();
@@ -188,7 +188,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     final used = music ? _usedMusic : _usedAll;
     final key = _key(i, music);
     final age = lib.homeAge(key);
-    if (_forceGen != gen && data[i] != null && age != null && age < _ttl) return; // cache fresh, network lagbe na
+    if (_forceGen != gen && data[i] != null && age != null && age < _ttl) return; // cache is fresh, no network needed
     for (final q in _sections[i].$2.take(2)) {
       if (_yt.searchBlocked) break;
       try {
@@ -206,7 +206,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     if (!mounted || gen != _gen) return;
     final ok = result;
     if (ok != null) LibraryScope.read(context).saveHome(key, ok);
-    // Upore-r section er prothom 2 ta gaan er stream link age theke ready — tap korle sathe sathe baje
+    // Pre-resolve stream links for the first 2 songs of the top sections so playback starts instantly on tap
     if (ok != null && i < 3 && !_yt.searchBlocked) {
       for (final t in ok.take(2)) {
         _yt.prefetch(t.id);
@@ -214,7 +214,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     }
     setState(() {
       if (ok == null) {
-        if (data[i] == null) failed.add(i); // cache thakle dekhai thakbe
+        if (data[i] == null) failed.add(i); // if there is a cache, keep showing it
       } else {
         failed.remove(i);
         data[i] = ok;
@@ -272,7 +272,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   }
 
   void _seeAll(int i) {
-    // jei query ta kaj korechilo seta age
+    // the query that worked last time goes first
     var qs = [if (_usedQuery[i] != null) _usedQuery[i]!, ..._sections[i].$2];
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => CategoryScreen(title: _sections[i].$1, queries: qs),
@@ -406,7 +406,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
 
                 // ---------- Carousels ----------
                 for (var i = 0; i < _sections.length; i++)
-                  if (!_failed.contains(i)) // load na hole section lukiye jay
+                  if (!_failed.contains(i)) // if loading fails, hide the section
                     SliverToBoxAdapter(
                       child: _OnFirstBuild(
                         key: ValueKey('sec$_gen-$_music-$i'),
@@ -480,7 +480,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   }
 }
 
-/// Spotify er moto compact "quick pick" card.
+/// Spotify-style compact "quick pick" card.
 class _QuickPick extends StatelessWidget {
   const _QuickPick({required this.track, required this.onTap, required this.isCurrent});
 
@@ -524,7 +524,7 @@ class _QuickPick extends StatelessWidget {
   }
 }
 
-/// Prothombar screen e build hole ekbar callback chalay (lazy load).
+/// Runs a callback once, the first time the screen is built (lazy load).
 class _OnFirstBuild extends StatefulWidget {
   const _OnFirstBuild({super.key, required this.onFirst, required this.child});
 
@@ -549,7 +549,7 @@ class _OnFirstBuildState extends State<_OnFirstBuild> {
 }
 
 
-/// "All" / "Music" filter chip (Spotify er moto: selected = shada fill, kalo text).
+/// "All" / "Music" filter chip (Spotify style: selected = white fill, black text).
 class _ModeChip extends StatefulWidget {
   const _ModeChip({required this.label, required this.selected, required this.onTap});
 
@@ -577,7 +577,7 @@ class _ModeChipState extends State<_ModeChip> {
         scale: _down ? 0.94 : 1,
         duration: Duration(milliseconds: _down ? 100 : 300),
         curve: _down ? Curves.easeOut : Curves.easeOutBack,
-        // real liquid glass pill; selected hole sobuj rong er halka tint
+        // real liquid glass pill; a light green tint when selected
         child: GlassLite(
           radius: 19,
           tint: sel ? const Color(0xFF1ED760).withValues(alpha: 0.55) : null,

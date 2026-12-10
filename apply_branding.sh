@@ -1,6 +1,6 @@
 #!/bin/bash
-# Mashify branding: package nam, logo, notification icon, home screen shortcut.
-# Project folder theke chalao:  bash apply_branding.sh
+# Mashify branding: package name, logo, notification icon, home screen shortcut.
+# Run from the project folder:  bash apply_branding.sh
 set -e
 cd "$(dirname "$0")"
 NEW="com.mashify.app"
@@ -19,7 +19,7 @@ if [ "$OLD" != "$NEW" ]; then
   if [ -d "$OLDDIR" ]; then
     mkdir -p "$NEWDIR"
     mv "$OLDDIR"/*.kt "$NEWDIR"/ 2>/dev/null || true
-    # khali purono folder gulo muche felo
+    # remove the old empty folders
     rmdir "$OLDDIR" 2>/dev/null || true
     rmdir "$(dirname "$OLDDIR")" 2>/dev/null || true
   fi

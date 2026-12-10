@@ -8,13 +8,13 @@ import 'package:flutter/services.dart';
 class UpdateInfo {
   const UpdateInfo({required this.version, required this.notes, required this.url, required this.size});
 
-  final String version; // jemon 1.3.1
+  final String version; // e.g. 1.3.1
   final String notes;
   final String url; // APK download link
   final int size; // bytes
 }
 
-/// GitHub Releases theke notun version khuje, app er moddhei download kore install er dhap e ney.
+/// Finds a new version on GitHub Releases and downloads/installs it inside the app.
 class UpdateService {
   static const repo = 'BadAsssBoy/Mashify';
   static const _ch = MethodChannel('sur/newpipe');
@@ -43,14 +43,14 @@ class UpdateService {
     return false;
   }
 
-  /// Notun version thakle info, na thakle null. Net/GitHub e shomossa hole exception.
+  /// The new version's info, or null if there is none. Throws on a network/GitHub problem.
   static Future<UpdateInfo?> check() async {
     if (!Platform.isAndroid) return null;
     final cur = await currentVersion();
     try {
       return await _viaApi(cur);
     } catch (e) {
-      // GitHub API rate-limit (shared IP) ba block hole — API chhara pothe try kori
+      // If the GitHub API is rate-limited (shared IP) or blocked, try without the API
       debugPrint('[Mashify] update: API failed (${e.toString().split('\n').first}), trying redirect');
       try {
         return await _viaRedirect(cur);
@@ -61,7 +61,7 @@ class UpdateService {
     }
   }
 
-  /// API chhara: github.com/<repo>/releases/latest redirect kore latest tag e — rate limit nei.
+  /// Without the API: github.com/<repo>/releases/latest redirects to the latest tag, with no rate limit.
   static Future<UpdateInfo?> _viaRedirect(String cur) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     try {
@@ -73,7 +73,7 @@ class UpdateService {
       final res = await req.close().timeout(const Duration(seconds: 12));
       final loc = res.headers.value(HttpHeaders.locationHeader);
       await res.drain<void>();
-      if (loc == null || !loc.contains('/tag/')) return null; // kono release nei
+      if (loc == null || !loc.contains('/tag/')) return null; // no release exists
       final tag = Uri.decodeComponent(loc.split('/tag/').last.split('?').first);
       if (!isNewer(tag, cur)) return null;
       final ver = tag.replaceFirst(RegExp(r'^[vV]'), '');
@@ -111,7 +111,7 @@ class UpdateService {
       final res = await req.close().timeout(const Duration(seconds: 12));
       if (res.statusCode == 404) {
         await res.drain<void>();
-        return null; // kono release nei
+        return null; // no release exists
       }
       if (res.statusCode != 200) {
         await res.drain<void>();
@@ -134,7 +134,7 @@ class UpdateService {
           );
         }
       }
-      return null; // release ache kintu APK nei
+      return null; // there is a release but no APK
     } finally {
       client.close(force: true);
     }
@@ -150,7 +150,7 @@ class UpdateService {
 
   static Future<void> openInstallSettings() => _ch.invokeMethod('openInstallSettings');
 
-  /// APK download kore path dey. [onProgress] 0..1
+  /// Downloads the APK and returns its path. [onProgress] is 0..1
   static Future<String> download(UpdateInfo u, void Function(double) onProgress) async {
     final dir = await _ch.invokeMethod<String>('cacheDir');
     final file = File('$dir/Mashify-update.apk');

@@ -10,7 +10,7 @@ import '../services/yt_service.dart';
 import '../widgets/common.dart';
 import '../widgets/track_tile.dart';
 
-/// Live search: type korar sathe sathe result ashe, niche scroll korle aro load hoy.
+/// Live search: results appear as you type; scrolling down loads more.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -100,7 +100,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
       _loading = true;
       _error = null;
     });
-    // suggestions alada, result er jonno opekkha kore na
+    // suggestions are separate and don't wait for the results
     unawaited(_yt.suggestions(q).then((s) {
       if (mounted && gen == _gen) setState(() => _suggestions = s.where((e) => e != q).toList());
     }));
@@ -317,7 +317,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
           }
           final idx = i - offset;
           if (idx == items.length) {
-            // list er shesh e loader
+            // loader at the end of the list
             return (_loadingMore || (_feed != null && !_feed!.exhausted))
                 ? const Padding(
                     padding: EdgeInsets.symmetric(vertical: 24),
@@ -331,7 +331,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
             isCurrent: c.current?.id == v.id,
             onTap: () {
               _focus.unfocus();
-              if (_query.isNotEmpty) LibraryScope.read(context).addSearch(_query); // gaan chaple search save
+              if (_query.isNotEmpty) LibraryScope.read(context).addSearch(_query); // save the search when a song is tapped
               c.playFrom(items, idx);
             },
           );

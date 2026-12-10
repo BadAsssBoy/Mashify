@@ -32,8 +32,8 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.mashify.app.channel.audio',
       androidNotificationIcon: 'drawable/ic_notification',
       androidNotificationChannelName: 'Mashify playback',
-      // Spotify / YT Music er moto: pause korleo service foreground e thake,
-      // tai Android background e app kill kore na. Swipe korle notification soray.
+      // Like Spotify / YT Music: the service stays in the foreground even when paused,
+      // so Android doesn't kill the app in the background. Swiping removes the notification.
       androidNotificationOngoing: false,
       androidStopForegroundOnPause: false,
     ),
@@ -53,7 +53,7 @@ class MashifyApp extends StatelessWidget {
       library: library,
       child: PlayerScope(
       controller: controller,
-      // Puro app er accent color bajte thaka gaaner artwork theke ashe
+      // The accent color of the whole app comes from the current song's artwork
       child: ValueListenableBuilder<ColorScheme?>(
         valueListenable: controller.scheme,
         builder: (context, scheme, _) => MaterialApp(

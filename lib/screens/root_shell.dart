@@ -11,7 +11,7 @@ import 'library_screen.dart';
 import 'profile_screen.dart';
 import 'search_screen.dart';
 
-/// Niche Home / Search tab, tar upore mini player.
+/// Home / Search tabs at the bottom, with the mini player above them.
 class RootShell extends StatefulWidget {
   const RootShell({super.key});
 
@@ -25,7 +25,7 @@ class _RootShellState extends State<RootShell> {
   @override
   void initState() {
     super.initState();
-    // App khulle kichukkhon pore notun version ache kina dekhi
+    // Check for a new version a little after the app opens
     Future<void>.delayed(const Duration(seconds: 5), () {
       if (mounted) checkForUpdate(context);
     });
@@ -34,7 +34,7 @@ class _RootShellState extends State<RootShell> {
   @override
   Widget build(BuildContext context) {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    // nav + mini player er jayga (pichoner card e click na jay, tai ei ongsho block kora)
+    // area of the nav + mini player (blocks taps so they don't reach the cards behind)
     final barH = MediaQuery.paddingOf(context).bottom +
         10 +
         70 +
@@ -44,7 +44,7 @@ class _RootShellState extends State<RootShell> {
       extendBody: true,
       body: Stack(
         children: [
-          // Glass er pichone kichu thakle tobei refraction dekha jay
+          // Refraction is only visible if there is something behind the glass
           const Positioned.fill(child: _Aurora()),
           Theme(
             data: Theme.of(context).copyWith(scaffoldBackgroundColor: Colors.transparent),
@@ -96,7 +96,7 @@ class _RootShellState extends State<RootShell> {
   }
 }
 
-/// Nav bar e Mashify logo — selected hole ring dekhay.
+/// Mashify logo in the nav bar: shows a ring when selected.
 class _LogoIcon extends StatelessWidget {
   const _LogoIcon({required this.selected});
 
@@ -121,7 +121,7 @@ class _LogoIcon extends StatelessWidget {
   }
 }
 
-/// Pill indicator icon + label duita-r pichone ashe.
+/// The pill indicator sits behind both the icon and the label.
 class _NavItem extends StatelessWidget {
   const _NavItem({required this.selected, required this.label, required this.icon, required this.onTap});
 
@@ -159,8 +159,8 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-/// Kalo background e rongin alo + shapes — glass er bend/reflection ta dekhar jonno.
-/// (Khali kalo jaygay glass e bend korar kichu thake na, tai niche beshi detail rakha.)
+/// Colored lights + shapes on a black background, so the glass bend/reflection is visible.
+/// (Plain black areas give the glass nothing to bend, so more detail is kept at the bottom.)
 class _Aurora extends StatelessWidget {
   const _Aurora();
 
@@ -187,7 +187,7 @@ class _Aurora extends StatelessWidget {
             blob(const Alignment(1.2, -0.3), const Color(0xFF00B0FF), 440),
             blob(const Alignment(-0.9, 0.35), const Color(0xFFFF4081), 420),
             blob(const Alignment(1.0, 0.75), const Color(0xFF7C4DFF), 440),
-            // niche (nav bar er pichone) alada alada rongin core
+            // separate colored cores below (behind the nav bar)
             blob(const Alignment(-0.85, 1.0), const Color(0xFF00E5FF), 260, 0.8),
             blob(const Alignment(-0.1, 1.05), const Color(0xFFFF4081), 280, 0.85),
             blob(const Alignment(0.9, 1.0), const Color(0xFFFFC400), 240, 0.7),
@@ -205,7 +205,7 @@ const _navItems = <(IconData?, IconData?, String)>[
   (null, null, 'Mashify'),
 ];
 
-/// Ekta bar-glass + tar upor sliding glass lens (tab bodlale gorie jay, bounce kore).
+/// A bar of glass plus a sliding glass lens on top (it slides when the tab changes, with a bounce).
 class _GlassNav extends StatelessWidget {
   const _GlassNav({required this.selected, required this.onSelect});
 
@@ -220,7 +220,7 @@ class _GlassNav extends StatelessWidget {
     return LayoutBuilder(builder: (context, cons) {
       final w = cons.maxWidth;
       final itemW = (w - _pad * 2) / _navItems.length;
-      // opaque: nav er upor click korle pichoner card e click na jay
+      // opaque: taps on the nav don't reach the cards behind it
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {},
@@ -228,7 +228,7 @@ class _GlassNav extends StatelessWidget {
         height: _h,
         child: Stack(
           children: [
-            // 1) nav bar er glass
+            // 1) the nav bar glass
             LiquidGlassLayer(
               settings: LiquidGlassSettings.ios27Regular(brightness: Brightness.dark),
               child: LiquidGlass(
@@ -236,7 +236,7 @@ class _GlassNav extends StatelessWidget {
                 child: SizedBox(width: w, height: _h),
               ),
             ),
-            // 2) sliding glass lens (icon er niche — tai text ulte/bhenge jay na)
+            // 2) the sliding glass lens (below the icons, so text isn't flipped or distorted)
             AnimatedPositioned(
               duration: const Duration(milliseconds: 450),
               curve: Curves.easeOutBack,
@@ -259,7 +259,7 @@ class _GlassNav extends StatelessWidget {
                 ),
               ),
             ),
-            // 3) icon + label (sobar upore, sharp)
+            // 3) icons + labels (on top, sharp)
             Padding(
               padding: const EdgeInsets.all(_pad),
               child: Row(

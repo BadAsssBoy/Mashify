@@ -1,6 +1,6 @@
 #!/bin/bash
-# APK baniye GitHub Release e upload kore dey.
-# Chalao:  bash release.sh            (ba)  bash release.sh "Ei version e ki bodleche"
+# Builds the APK and uploads it to a GitHub Release.
+# Run:  bash release.sh            (or)  bash release.sh "What changed in this version"
 set -e
 cd "$(dirname "$0")"
 
@@ -11,7 +11,7 @@ VER=$(grep -m1 '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//; s/+.*//
 TAG="v$VER"
 NOTES="${1:-Mashify $TAG. For educational use only.}"
 
-# Code GitHub e push kora ache kina
+# Check whether the code is pushed to GitHub
 if [ -n "$(git status --porcelain)" ]; then
   echo "ℹ️  Uncommitted change ache — commit + push kore nichchi"
   git add .
@@ -19,11 +19,11 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 git push
 
-# APK build
+# Build the APK
 bash build_apk.sh
 APK="Mashify-$VER.apk"
 
-# Release (thakle APK replace)
+# Release (replace the APK if one exists)
 if gh release view "$TAG" >/dev/null 2>&1; then
   gh release upload "$TAG" "$APK" --clobber
   echo "✅ $TAG e APK replace hoyeche"

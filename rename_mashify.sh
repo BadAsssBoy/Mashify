@@ -1,5 +1,5 @@
 #!/bin/bash
-# App er nam "Mashify" kore (Android + iOS). Project folder theke:  bash rename_mashify.sh
+# Renames the app to "Mashify" (Android + iOS). Run from the project folder:  bash rename_mashify.sh
 set -e
 cd "$(dirname "$0")"
 MF=android/app/src/main/AndroidManifest.xml

@@ -6,7 +6,7 @@ import '../models/track.dart';
 import '../services/lyrics_service.dart';
 import 'track_menu.dart' show toast;
 
-/// Live (synced) lyrics — gaan er sathe sathe line highlight hoy, tap korle oi jaygay jay.
+/// Live (synced) lyrics: the line highlights as the song plays, and tapping jumps to that spot.
 class LyricsView extends StatefulWidget {
   const LyricsView({super.key, required this.track, required this.player});
 
@@ -26,7 +26,7 @@ class _LyricsViewState extends State<LyricsView> {
   int _active = -1;
   DateTime _userScrolledAt = DateTime.fromMillisecondsSinceEpoch(0);
   int _load = 0;
-  int _shiftMs = 0; // per-song sync adjust
+  int _shiftMs = 0; // per-song sync adjustment
   late Stream<Duration> _pos;
 
   @override
@@ -91,7 +91,7 @@ class _LyricsViewState extends State<LyricsView> {
     if (idx == _active) return;
     _active = idx;
     if (idx < 0) return;
-    // user nije scroll korle kichukkhon auto-scroll bondho
+    // if the user scrolls manually, auto-scroll pauses for a while
     if (DateTime.now().difference(_userScrolledAt) < const Duration(seconds: 4)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = idx < _keys.length ? _keys[idx].currentContext : null;
@@ -136,7 +136,7 @@ class _LyricsViewState extends State<LyricsView> {
 
     final l = _lyrics!;
     if (!l.hasSynced) {
-      // sudhu plain lyrics
+      // plain lyrics only
       return SingleChildScrollView(
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Text(l.plain ?? '',
@@ -155,7 +155,7 @@ class _LyricsViewState extends State<LyricsView> {
         builder: (context, snap) {
           _follow(snap.data ?? Duration.zero, lines);
           return ShaderMask(
-            // upore-niche fade
+            // fade at the top and bottom
             shaderCallback: (r) => const LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
@@ -172,7 +172,7 @@ class _LyricsViewState extends State<LyricsView> {
                     GestureDetector(
                       key: _keys[i],
                       behavior: HitTestBehavior.opaque,
-                      // Line ta dhore rakho = "ekhon ei line ta-i gaiche" — oi gaan er sync save hoy
+                      // Hold a line = "this line is being sung right now": the sync for this song is saved
                       onLongPress: () => _syncTo(i, lines),
                       onTap: () {
                         HapticFeedback.selectionClick();

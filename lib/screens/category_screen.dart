@@ -7,12 +7,12 @@ import '../widgets/common.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/track_tile.dart';
 
-/// "See all" — ekta category er sob gaan, niche scroll korle aro load hoy.
+/// "See all": every song in a category; scrolling down loads more.
 class CategoryScreen extends StatefulWidget {
   const CategoryScreen({super.key, required this.title, required this.queries});
 
   final String title;
-  final List<String> queries; // prothom ta chole, na hole porer ta
+  final List<String> queries; // the first one runs, otherwise the next
 
   @override
   State<CategoryScreen> createState() => _CategoryScreenState();
@@ -52,7 +52,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
           feed = f;
           break;
         }
-      } catch (_) {/* porer query */}
+      } catch (_) {/* try the next query */}
     }
     if (!mounted) return;
     setState(() {

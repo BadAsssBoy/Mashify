@@ -1,5 +1,5 @@
-/// Bangla (ar Hindi) lekha ke English letter e (Banglish / Hinglish) convert kore.
-/// Jemon: "আমি তোমাকে ভালোবাসি" -> "Ami tomake bhalobashi"
+/// Converts Bangla (and Hindi) script to English letters (Banglish / Hinglish).
+/// For example: "আমি তোমাকে ভালোবাসি" -> "Ami tomake bhalobashi"
 library;
 
 import 'transliterate_ur.dart';
@@ -111,7 +111,7 @@ bool hasIndicScript(String s) {
   return hasArabicScript(s);
 }
 
-/// Pura text romanize kore. Indic lekha na thakle jemon ache temni dey.
+/// Romanizes the whole text. Returns it unchanged if there is no Indic script.
 String romanize(String text) {
   if (!hasIndicScript(text)) return text;
   if (hasArabicScript(text)) {
@@ -122,7 +122,7 @@ String romanize(String text) {
   final out = StringBuffer();
   final n = text.length;
   var i = 0;
-  var prevKept = false; // ager consonant er inherent vowel likha hoyeche?
+  var prevKept = false; // was the previous consonant's inherent vowel written?
 
   while (i < n) {
     final ch = text[i];
@@ -153,7 +153,7 @@ String romanize(String text) {
           base = t.nukta[ch] ?? base;
           j++;
         }
-        // Bangla স: conjunct e 's', onnotha 'sh'
+        // Bangla স: 's' in a conjunct, otherwise 'sh'
         if (t.bengali && ch == 'স' && j < n && text[j] == t.vir) base = 's';
       }
 
@@ -169,14 +169,14 @@ String romanize(String text) {
         prevKept = false;
         continue;
       }
-      // inherent vowel: shobdo er shesh e hole nei
+      // inherent vowel: dropped at the end of a word
       if (!letterAt(j)) {
         out.write(base);
         i = j;
         prevKept = false;
         continue;
       }
-      // majhkhane schwa deletion: "করছি" -> korchhi
+      // schwa deletion in the middle: "করছি" -> korchhi
       var del = false;
       if (prevKept && t.cons.containsKey(text[j])) {
         var k = j + 1;
@@ -212,7 +212,7 @@ String romanize(String text) {
   return out.toString();
 }
 
-/// Lyrics er ekta line — romanize kore prothom okkhor boro hater kore.
+/// A lyrics line: romanized, with the first letter capitalized.
 String romanizeLine(String line) {
   if (!hasIndicScript(line)) return line;
   final r = romanize(line).trim();

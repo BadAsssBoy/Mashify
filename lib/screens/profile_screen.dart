@@ -8,8 +8,8 @@ import '../services/update_service.dart';
 import '../widgets/track_menu.dart' show toast;
 import '../widgets/update_sheet.dart';
 
-/// Profile — shudhu Update ar About. Boro typography, soft gradient, staggered entrance,
-/// press korle card chhoto hoy (Spotify er moto).
+/// Profile: only Update and About. Large typography, soft gradient, staggered entrance,
+/// and cards shrink on press (Spotify style).
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
@@ -22,7 +22,7 @@ class ProfileScreen extends StatelessWidget {
     return Scaffold(
       body: Stack(
         children: [
-          // upore soft rong er wash
+          // soft color wash at the top
           Positioned(
             top: 0,
             left: 0,
@@ -140,7 +140,7 @@ class ProfileScreen extends StatelessWidget {
   }
 }
 
-/// Logo + nam + version chip
+/// Logo + name + version chip
 class _Header extends StatelessWidget {
   const _Header();
 
@@ -205,7 +205,7 @@ class _Header extends StatelessWidget {
 
 enum _UpState { idle, checking, upToDate, available, error }
 
-/// "Check for updates" — nijer status nijei dekhay, notun version thakle sheet kholay.
+/// "Check for updates": shows its own status and opens the sheet when a new version exists.
 class _UpdateCard extends StatefulWidget {
   const _UpdateCard();
 
@@ -251,7 +251,7 @@ class _UpdateCardState extends State<_UpdateCard> with SingleTickerProviderState
     UpdateInfo? info;
     var failed = false;
     try {
-      // kombesh 700ms — jate animation ta dekha jay
+      // at least 700ms so the animation is visible
       final results = await Future.wait<Object?>([
         UpdateService.check(),
         Future<void>.delayed(const Duration(milliseconds: 700)),
@@ -289,7 +289,7 @@ class _UpdateCardState extends State<_UpdateCard> with SingleTickerProviderState
   }
 }
 
-/// Spotify er moto boro rounded card — press korle chhoto hoy, rong ektu ujjol hoy.
+/// Spotify-style large rounded card: shrinks on press and the color brightens slightly.
 class _MenuCard extends StatefulWidget {
   const _MenuCard({
     required this.icon,
@@ -387,7 +387,7 @@ class _MenuCardState extends State<_MenuCard> {
   }
 }
 
-/// Niche theke halka fade + slide diye ashe (staggered).
+/// Fades in and slides up from the bottom (staggered).
 class _Reveal extends StatefulWidget {
   const _Reveal({required this.child, this.delay = 0});
 

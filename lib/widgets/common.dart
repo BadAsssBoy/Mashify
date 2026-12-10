@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Network image, rounded, fallback soho.
+/// Network image, rounded, with a fallback.
 class Artwork extends StatelessWidget {
   const Artwork({
     super.key,
@@ -49,7 +49,7 @@ class Artwork extends StatelessWidget {
   }
 }
 
-/// Bajte thaka gaaner pashe choto animated equalizer.
+/// Small animated equalizer next to the playing song.
 class EqualizerBars extends StatefulWidget {
   const EqualizerBars({super.key, required this.playing, this.color, this.height = 16});
 
@@ -107,7 +107,7 @@ class _EqualizerBarsState extends State<EqualizerBars> with SingleTickerProvider
   }
 }
 
-/// Loading er shomoy pulse kora placeholder row.
+/// Placeholder row that pulses while loading.
 class SkeletonTile extends StatefulWidget {
   const SkeletonTile({super.key});
 
@@ -151,7 +151,7 @@ class _SkeletonTileState extends State<SkeletonTile> with SingleTickerProviderSt
   }
 }
 
-/// Chap diye choto "press" scale effect — iOS/Android dutotei premium feel.
+/// A small "press" scale effect: premium feel on both iOS and Android.
 class Pressable extends StatefulWidget {
   const Pressable({super.key, required this.child, this.onTap, this.onLongPress, this.scale = 0.94});
 

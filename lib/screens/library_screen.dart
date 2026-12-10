@@ -8,7 +8,7 @@ import '../widgets/common.dart';
 import '../widgets/track_menu.dart';
 import 'collection_screen.dart';
 
-/// "Your Library" — Liked Songs, Recently played ar nijer playlist gulo.
+/// "Your Library": Liked Songs, Recently played and your own playlists.
 class LibraryScreen extends StatelessWidget {
   const LibraryScreen({super.key});
 
@@ -207,7 +207,7 @@ class _IconCover extends StatelessWidget {
   }
 }
 
-/// Playlist er prothom gaan er artwork, na thakle icon.
+/// Artwork of the playlist's first song, or an icon if empty.
 class _PlaylistCover extends StatelessWidget {
   const _PlaylistCover({required this.tracks});
 

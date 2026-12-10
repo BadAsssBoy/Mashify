@@ -20,19 +20,19 @@ import 'yt_service.dart';
 
 enum LoopKind { off, all, one }
 
-/// Queue, playback, shuffle/repeat, sleep timer ar dynamic color — shob ek jaygay.
+/// Queue, playback, shuffle/repeat, sleep timer and dynamic color, all in one place.
 class PlayerController extends ChangeNotifier {
   PlayerController(this.yt, this.library) {
     _sub = player.processingStateStream.listen((st) {
       if (st == ProcessingState.completed) _onCompleted();
     });
-    // Player error hole (stream link expire / connection drop) — nijei abar try kori
+    // On a player error (expired stream link / dropped connection), retry automatically
     _errSub = player.playbackEventStream.listen((_) {}, onError: (Object e, StackTrace _) {
       debugPrint('[Mashify] player error: $e');
       _recover('player error');
     });
     _watch = Timer.periodic(const Duration(seconds: 4), (_) => _tick());
-    // Bajar shomoy phone CPU/Wi-Fi ghumabe na — background e music off hoy na
+    // CPU/Wi-Fi stay awake during playback, so music doesn't stop in the background
     _keepSub = player.playingStream.distinct().listen(_setKeepAwake);
   }
 
@@ -50,13 +50,13 @@ class PlayerController extends ChangeNotifier {
   final YtService yt;
   final LibraryController library;
 
-  /// Notification / control center (main.dart theke set hoy)
+  /// Notification / control center (set from main.dart)
   MashifyHandler? handler;
 
-  // Android e headers sorasori ExoPlayer e jabe (proxy chara)
+  // On Android the headers go straight to ExoPlayer (no proxy)
   final AudioPlayer player = AudioPlayer(
     useProxyForRequestHeaders: false,
-    // Boro buffer — net ektu slow hole-o gaan atke na
+    // Large buffer, so playback doesn't stall when the network is a bit slow
     audioLoadConfiguration: const AudioLoadConfiguration(
       androidLoadControl: AndroidLoadControl(
         minBufferDuration: Duration(seconds: 30),
@@ -69,7 +69,7 @@ class PlayerController extends ChangeNotifier {
     ),
   );
 
-  /// Bajte thaka gaaner artwork theke banano color scheme
+  /// Color scheme made from the artwork of the playing song
   final ValueNotifier<ColorScheme?> scheme = ValueNotifier(null);
 
   late final StreamSubscription<ProcessingState> _sub;
@@ -82,9 +82,9 @@ class PlayerController extends ChangeNotifier {
   Duration _lastPos = Duration.zero;
   int _lowVolTicks = 0;
   List<Track> _queue = [];
-  List<Track> _original = []; // shuffle off korle ei order e ferot
+  List<Track> _original = []; // restore this order when shuffle is turned off
   int _index = -1;
-  int _token = 0; // druto tap korle purono request bad dite
+  int _token = 0; // on a quick tap, discard the old request
   bool _resolving = false;
   bool _shuffle = false;
   LoopKind _repeat = LoopKind.off;
@@ -131,7 +131,7 @@ class PlayerController extends ChangeNotifier {
     return _playAt(i);
   }
 
-  /// "Shuffle play" button — random gaan diye shuru
+  /// "Shuffle play" button: starts with random songs
   Future<void> shufflePlay(List<Track> list) {
     if (list.isEmpty) return Future.value();
     return playFrom(list, math.Random().nextInt(list.length), shuffled: true);
@@ -170,7 +170,7 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// ReorderableListView er (oldIndex, newIndex) semantic
+  /// ReorderableListView's (oldIndex, newIndex) semantics
   void reorder(int oldIndex, int newIndex) {
     if (newIndex > oldIndex) newIndex--;
     if (oldIndex == newIndex) return;
@@ -218,7 +218,7 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// null = off, Duration.zero = gaan shesh hole
+  /// null = off, Duration.zero = when the song ends
   void setSleep(Duration? d) {
     _sleepTimer?.cancel();
     _sleepAt = null;
@@ -245,11 +245,11 @@ class PlayerController extends ChangeNotifier {
         duration: v.duration,
       );
 
-  /// Chunked e 403 pawa gaan gulo — oigulo sorasori stream e baje.
+  /// Songs that got a 403 on chunked streaming: they play via the direct stream.
   final Set<String> _noChunk = {};
 
-  /// Stream link ber kore player e dey. [start] dile oi position theke shuru (recovery).
-  /// true = baja shuru hoyeche.
+  /// Resolves the stream link and gives it to the player. With [start], begins from that position (recovery).
+  /// true = playback has started.
   Future<bool> _startSource(Track v, MediaItem item, int token,
       {bool force = false, Duration? start}) async {
     Object? lastError;
@@ -261,9 +261,9 @@ class PlayerController extends ChangeNotifier {
               .newPipeStreams(v.id, force: force || attempt == 1)
               .timeout(const Duration(seconds: 40));
           debugPrint('[Mashify] ${v.id} newpipe: ${streams.length} audio streams (try ${attempt + 1})');
-          // 1) chunked (chhoto tukro) 2) sorasori link — prothom ta fail korle porer ta
+          // 1) chunked (small pieces) 2) direct link: if the first fails, the next
           final top = streams.take(2).toList();
-          // Ei gaan er chunk 403 dhorle porer bar (recovery shoho) sorasori link e jabo
+          // If this song's chunks get a 403, use the direct link next time (including recovery)
           final skipChunk = _noChunk.contains(v.id);
           final candidates = <(NpStream, bool)>[
             if (top.isNotEmpty && !skipChunk) (top[0], true),
@@ -281,7 +281,7 @@ class PlayerController extends ChangeNotifier {
                       tag: item,
                       onForbidden: () => _noChunk.add(v.id),
                       refresh: () async {
-                        // notun link ber kori (force) — same format/bitrate hole-i nei, noile chunk size mile na
+                        // get a fresh link (force): only if the format/bitrate matches, otherwise the chunk sizes won't line up
                         final fresh = await yt.newPipeStreams(v.id, force: true);
                         for (final f in fresh) {
                           if (f.mime == s.mime && f.bitrate == s.bitrate) {
@@ -295,7 +295,7 @@ class PlayerController extends ChangeNotifier {
                   .setAudioSource(src, initialPosition: start)
                   .timeout(const Duration(seconds: 15));
               if (token != _token) return false;
-              player.play(); // await korbo na
+              player.play(); // don't await
               ok = true;
               debugPrint('[Mashify] ${v.id} playing via ${chunked ? "chunked" : "direct"} stream');
               break;
@@ -355,7 +355,7 @@ class PlayerController extends ChangeNotifier {
 
     yt.playbackStart();
     try {
-      yt.prefetch(v.id); // link ber kora shuru, stop() er jonno opekkha na kore
+      yt.prefetch(v.id); // start resolving the link without waiting for stop()
       await player.stop();
       final item = _itemFor(v);
       handler?.setItem(item);
@@ -364,8 +364,8 @@ class PlayerController extends ChangeNotifier {
         player.setSpeed(_speed);
         library.addRecent(v);
         _prefetchNext(token);
-        // Battery popup nei — Spotify/YT Music er moto foreground service + wake lock e kaj chole
-        // Lyrics age theke ready — Lyrics tab khulle sathe sathe dekhabe
+        // No battery popup: like Spotify/YT Music, it works with a foreground service + wake lock
+        // Lyrics are ready in advance, so they show instantly when the Lyrics tab opens
         unawaited(LyricsService.fetch(v).then<void>((_) {}, onError: (_) {}));
       }
     } catch (e) {
@@ -380,7 +380,7 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  /// Prothom gaan baja holei ekbar — Android ke bolo Mashify ke background e cholte dao.
+  /// Once, right after the first song plays: asks Android to let Mashify run in the background.
   Future<void> _askBatteryOnce() async {
     if (!Platform.isAndroid) return;
     try {
@@ -397,16 +397,16 @@ class PlayerController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  // ---------- Auto recovery (mute / atke jawa / ague shesh hoye jawa) ----------
-  /// Gaan shesh holo — kintu asholei shesh kina check kori.
+  // ---------- Auto recovery (mute / stalled / ended early) ----------
+  /// The song ended, but check that it really did.
   void _onCompleted() {
     final v = current;
     final pos = player.position;
-    final real = player.duration; // audio file nijer duration
-    final listed = v?.duration; // YouTube e likha duration
+    final real = player.duration; // the audio file's own duration
+    final listed = v?.duration; // the duration listed on YouTube
     debugPrint('[Mashify] completed at ${pos.inSeconds}s (audio ${real?.inSeconds}s, listed ${listed?.inSeconds}s)');
     if (v != null && !_recovering && !_resolving && _recoverCount < 3 && pos > const Duration(seconds: 2)) {
-      // Audio file er duration er cheye 3s+ age shesh holei connection kete geche
+      // If it ends 3s+ before the audio file's duration, the connection was cut
       final cut = real != null && real - pos > const Duration(seconds: 3);
       final cutListed = listed != null && listed - pos > const Duration(seconds: 12);
       if (cut || (real == null && cutListed)) {
@@ -417,13 +417,13 @@ class PlayerController extends ChangeNotifier {
     next(auto: true);
   }
 
-  /// Notun stream link niye ager position theke abar baja.
+  /// Plays again from the previous position with a fresh stream link.
   Future<void> _recover(String why) async {
     final v = current;
     if (v == null || _resolving || _recovering) return;
     if (DateTime.now().difference(_lastRecoverAt) > const Duration(minutes: 3)) _recoverCount = 0;
     if (_recoverCount >= 3) {
-      // Net nei hole 30s por por abar try kori (background e thakleo)
+      // With no internet, retry every 30s (even in the background)
       if (DateTime.now().difference(_lastRecoverAt) < const Duration(seconds: 30)) return;
       _recoverCount = 2;
     }
@@ -451,10 +451,10 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  /// 4 sec por por check: baje ashe kintu position egoy na (silent / freeze) kina.
+  /// Every 4 seconds: checks whether playback is running but the position isn't advancing (silent / frozen).
   void _tick() {
     if (current == null || _resolving || _recovering) return;
-    // Volume atke chhoto thakle (duck) thik kori
+    // If the volume got stuck low (ducked), fix it
     if (player.playing && player.volume < 1.0) {
       if (++_lowVolTicks >= 3) {
         player.setVolume(1.0);
@@ -486,7 +486,7 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  /// Porer gaan er stream link age theke ber kore rakhi — next dile sathe sathe baje.
+  /// Resolves the next song's stream link in advance, so it plays instantly when next is pressed.
   void _prefetchNext(int token) {
     Future<void>.delayed(const Duration(seconds: 2), () {
       if (token != _token) return;
@@ -495,7 +495,7 @@ class PlayerController extends ChangeNotifier {
         yt.prefetch(_queue[n].id);
         unawaited(LyricsService.fetch(_queue[n]).then<void>((_) {}, onError: (_) {}));
       }
-      // tar porer gaan-o (ektu pore), jate skip korleo druto baje
+      // and the song after that (a bit later), so skipping is fast too
       Future<void>.delayed(const Duration(seconds: 6), () {
         if (token != _token) return;
         final n2 = n + 1;
@@ -511,7 +511,7 @@ class PlayerController extends ChangeNotifier {
         brightness: Brightness.dark,
       );
       if (token == _token) scheme.value = cs;
-    } catch (_) {/* default theme thakbe */}
+    } catch (_) {/* keep the default theme */}
   }
 
   void togglePlay() => player.playing ? player.pause() : player.play();
@@ -562,16 +562,16 @@ class PlayerController extends ChangeNotifier {
   }
 }
 
-/// Widget tree te controller pouchanor jonno.
+/// Gets the controller into the widget tree.
 class PlayerScope extends InheritedNotifier<PlayerController> {
   const PlayerScope({super.key, required PlayerController controller, required super.child})
       : super(notifier: controller);
 
-  /// Change hole rebuild hobe
+  /// Rebuilds when it changes
   static PlayerController of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<PlayerScope>()!.notifier!;
 
-  /// Shudhu action er jonno (rebuild chara)
+  /// Only for actions (no rebuild)
   static PlayerController read(BuildContext context) =>
       context.getInheritedWidgetOfExactType<PlayerScope>()!.notifier!;
 }

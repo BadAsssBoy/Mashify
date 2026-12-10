@@ -3,7 +3,7 @@ import 'dart:ui';
 import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Apple "liquid glass" style — blur + saturation boost, translucent
+/// Apple "liquid glass" style: blur + saturation boost, translucent
 /// gradient fill, thin light border, top specular highlight.
 ImageFilter _glassFilter(double blur) =>
     ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.clamp);
@@ -24,14 +24,14 @@ class GlassPanel extends StatelessWidget {
   final double blur;
   final EdgeInsetsGeometry? padding;
 
-  /// true hole sudhu upor-er duita kona round (bottom sheet)
+  /// if true, only the top two corners are rounded (bottom sheet)
   final bool topOnly;
   final Color? tint;
 
   @override
   Widget build(BuildContext context) {
-    // Pura gol (pill/card) glass e asol Liquid Glass (refraction shader).
-    // Sheet er upor-er-dike-gol shape e purono blur glass thake.
+    // Fully rounded shapes (pill/card) use real Liquid Glass (refraction shader).
+    // Sheets with a rounded top keep the old blur glass.
     if (!topOnly) {
       return LiquidGlassLayer(
         settings: LiquidGlassSettings.ios27Regular(brightness: Brightness.dark),
@@ -94,7 +94,7 @@ class GlassPanel extends StatelessWidget {
   }
 }
 
-/// Glass bottom sheet. Builder er content-ke glass-e mure dey.
+/// Glass bottom sheet. Wraps the builder's content in glass.
 Future<T?> showGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -135,7 +135,7 @@ Future<T?> showGlassSheet<T>({
   );
 }
 
-/// AlertDialog er glass version (title/content/actions same).
+/// Glass version of AlertDialog (same title/content/actions).
 class GlassDialog extends StatelessWidget {
   const GlassDialog({super.key, this.title, this.content, this.actions = const []});
 
@@ -183,7 +183,7 @@ class GlassMenuItem<T> {
   final bool danger;
 }
 
-/// Popup menu er glass version — top-right e bhese ashe.
+/// Glass version of the popup menu: appears at the top-right.
 Future<T?> showGlassMenu<T>(BuildContext context, List<GlassMenuItem<T>> items) {
   final cs = Theme.of(context).colorScheme;
   return showGeneralDialog<T>(
@@ -241,7 +241,7 @@ Future<T?> showGlassMenu<T>(BuildContext context, List<GlassMenuItem<T>> items) 
 }
 
 
-/// Halka glass look — shader/blur chhara (scroll er bhitor e use korar jonno, lag kore na).
+/// Light glass look: no shader/blur (for use inside scrolling content, so it doesn't lag).
 class GlassLite extends StatelessWidget {
   const GlassLite({super.key, required this.child, this.radius = 20, this.tint});
 
@@ -272,7 +272,7 @@ class GlassLite extends StatelessWidget {
               child: DecoratedBox(decoration: BoxDecoration(color: tint, borderRadius: r)),
             ),
           child,
-          // upor-er specular highlight line
+          // specular highlight line at the top
           Positioned(
             top: 0,
             left: radius,

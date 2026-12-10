@@ -24,7 +24,7 @@ void toast(ScaffoldMessengerState m, String msg) {
   ));
 }
 
-/// Choto text dialog (playlist nam, rename...). Cancel korle null.
+/// Small text dialog (playlist name, rename...). Returns null on cancel.
 Future<String?> promptText(
   BuildContext context, {
   required String title,
@@ -55,7 +55,7 @@ Future<String?> promptText(
   );
 }
 
-/// Gaan er "..." menu — Spotify er moto.
+/// The song's "..." menu, Spotify style.
 Future<void> showTrackMenu(
   BuildContext context,
   Track t, {
@@ -161,7 +161,7 @@ Future<void> showTrackMenu(
   );
 }
 
-/// Kon playlist e add korbe — sathe notun playlist banano.
+/// Which playlist to add to, plus creating a new playlist.
 Future<void> showPlaylistPicker(BuildContext context, Track t) {
   final messenger = ScaffoldMessenger.of(context);
   final lib = LibraryScope.read(context);

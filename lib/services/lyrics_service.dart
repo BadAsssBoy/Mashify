@@ -23,14 +23,14 @@ class Lyrics {
   final List<LyricLine> synced;
   final String? plain;
 
-  /// Video te intro thakle lyrics ke ekhane-tuku deri kore dekhano (auto estimate).
+  /// Shows lyrics slightly later in the video when it has an intro (auto estimate).
   final int offsetMs;
 
   bool get hasSynced => synced.isNotEmpty;
 }
 
-/// Lyrics LRCLIB (lrclib.net) theke — free, synced (live) lyrics dey.
-/// Beshirbhag English/Hindi gaan pawa jay, kichu Bangla gaan o.
+/// Lyrics from LRCLIB (lrclib.net): free, with synced (live) lyrics.
+/// Most English/Hindi songs are available, and some Bangla ones too.
 class LyricsService {
   static final Map<String, Lyrics?> _cache = {};
 
@@ -40,7 +40,7 @@ class LyricsService {
 
   static final _inflight = <String, Future<Lyrics?>>{};
 
-  /// Gaan baja shuru hoar sathe sathe (ba age theke) chalano jay — duibar chalale ekbar-i network e jay.
+  /// Can be called as playback starts (or earlier); calling it twice only hits the network once.
   static Future<Lyrics?> fetch(Track t) {
     if (_cache.containsKey(t.id)) return Future.value(_cache[t.id]);
     return _inflight[t.id] ??= _fetch(t).whenComplete(() => _inflight.remove(t.id));
@@ -48,7 +48,7 @@ class LyricsService {
 
   static Future<Lyrics?> _fetch(Track t) async {
     Lyrics? result;
-    // Caption LRCLIB er sathe ekshathe ane — ager moto line e opekkha korte hoy na
+    // Captions are fetched together with LRCLIB, so there's no waiting in sequence
     final captions = _captionsRaw(t);
     try {
       result = await _lookup(t);
@@ -61,7 +61,7 @@ class LyricsService {
       }
     } catch (e) {
       debugPrint('[Mashify] lyrics failed: $e');
-      rethrow; // network error — cache korbo na, abar try kora jabe
+      rethrow; // network error: don't cache, so it can be retried
     }
     _cache[t.id] = result;
     return result;
@@ -93,7 +93,7 @@ class LyricsService {
     final songOnly = alt.isNotEmpty ? alt : title;
     final dur = t.duration?.inSeconds;
 
-    // Bangla/Hindi/Urdu script hole English letter e o khuji
+    // For Bangla/Hindi/Urdu script, also search with English letters
     String rom(String x) => hasIndicScript(x) ? romanize(x) : x;
 
     final searches = <Map<String, String>>[
@@ -103,12 +103,12 @@ class LyricsService {
       if (alt.isNotEmpty) {'q': title},
       if (hasIndicScript('$songOnly $artist')) {'q': rom('$songOnly $artist')},
       if (hasIndicScript(songOnly)) {'q': rom(songOnly)},
-      // shesh bhorsha: shudhu prothom 3 ta shobdo
+      // last resort: only the first 3 words
       {'q': songOnly.split(' ').take(3).join(' ')},
     ];
 
-    // Age exact-match (/api/get): gaan + artist + duration (±2s) mille shetai shobcheye nirbhul,
-    // Spotify/YT Music o ekei vabe "ei recording er" timing dey.
+    // First an exact match (/api/get): song + artist + duration (±2s). If it matches, it is the most accurate,
+    // since Spotify/YT Music also provide timing for "this exact recording".
     if (dur != null && artist.isNotEmpty) {
       for (final name in {songOnly, title}) {
         if (name.trim().isEmpty) continue;
@@ -125,7 +125,7 @@ class LyricsService {
       }
     }
 
-    // Shob query ekshathe — tarpor video r duration er shathe sobcheye mile jeta seta nei
+    // Run all queries at once, then pick the one whose duration is closest to the video's
     final seen = <String>{};
     final jobs = <Future<List<Map<String, dynamic>>>>[];
     var failed = 0;
@@ -144,12 +144,12 @@ class LyricsService {
         for (final r in list)
           if (ids.add(r['id'] ?? '${r['trackName']}|${r['duration']}')) r,
     ];
-    // sob request fail = net nei, "not found" cache korbo na
+    // all requests failed = no internet; don't cache "not found"
     if (all.isEmpty && failed > 0 && failed == jobs.length) throw const HttpException('lyrics: network error');
 
-    // Ekoi gaan er onek jon alada alada timing diye lyrics dey, tai duration mile gelei
-    // timing thik hoy na. Kachhakachhi duration er (<=10s) sob synced lyrics theke
-    // majhkhaner (median) shuru-er shomoy wala ta nichhi — outlier (onek deri/age) bad jabe.
+    // Many people upload different timings for the same song, so a matching duration
+    // doesn't guarantee matching timing. Of all synced lyrics with a close duration (<=10s),
+    // I take the one with the median start time, which drops outliers (very late/early).
     Map<String, dynamic>? hit;
     final near = [
       for (final r in all)
@@ -160,7 +160,7 @@ class LyricsService {
     var parsed = <(Map<String, dynamic>, List<LyricLine>)>[
       for (final r in near) (r, _parse(r['syncedLyrics'] as String)),
     ].where((e) => e.$2.isNotEmpty).toList();
-    // Duration ekdom kachhakachhi (<=3s) thakle shudhu oigulo — beshi mil = beshi nirbhul sync
+    // If some are very close in duration (<=3s), use only those: a closer match means more accurate sync
     if (dur != null) {
       final tight = [
         for (final e in parsed)
@@ -196,22 +196,22 @@ class LyricsService {
           'first line ${lines.first.time.inMilliseconds / 1000}s');
       return Lyrics(synced: lines, plain: hit['plainLyrics'] as String?);
     }
-    // synced na pele plain lyrics
+    // if there is no synced version, use plain lyrics
     final plain = _pick(all, dur, 25, synced: false);
     if (plain != null) return Lyrics(plain: plain['plainLyrics'] as String);
     return null;
   }
 
-  /// Video r lyrics er duration alada hole (3-20s) dhore nei fark ta shurur dike,
-  /// tai lyrics er shomoy oi poriman sorai.
+  /// If the video's and the lyrics' durations differ (3-20s), assume the difference is at the start,
+  /// so shift the lyrics' timing by that amount.
   static int _autoOffset(Map<String, dynamic> hit, int? dur) {
     final d = (hit['duration'] as num?)?.toInt();
     if (dur == null || d == null) return 0;
-    final diff = dur - d; // + = video lomba (intro), - = video chhoto
+    final diff = dur - d; // + = video is longer (intro), - = video is shorter
     return (diff.abs() >= 3 && diff.abs() <= 20) ? diff * 1000 : 0;
   }
 
-  /// Duration sobcheye kachhakachhi result ta (synced: true hole syncedLyrics thaka dorkar).
+  /// The result with the closest duration (for synced: true, syncedLyrics must exist).
   static Map<String, dynamic>? _pick(List<Map<String, dynamic>> list, int? dur, int tol,
       {required bool synced}) {
     Map<String, dynamic>? best;
@@ -271,7 +271,7 @@ class LyricsService {
   }
 
   // ---------- Romanize (Urdu / Hindi / Bangla -> English letters) ----------
-  /// Urdu lyric line gulo Google-er transliteration diye (valo quality), na hole offline fallback.
+  /// Urdu lyric lines via Google transliteration (better quality), otherwise the offline fallback.
   static Future<void> _online(List<String> lines, Map<String, String> out) async {
     var next = 0;
     Future<void> worker() async {
@@ -299,7 +299,7 @@ class LyricsService {
           } finally {
             client.close(force: true);
           }
-        } catch (_) {/* offline fallback use hobe */}
+        } catch (_) {/* falls back to the offline version */}
       }
     }
 
@@ -322,7 +322,7 @@ class LyricsService {
     return _offsets = m;
   }
 
-  /// Positive = lyrics der ekhon aro deri te dekhabe, negative = age dekhabe.
+  /// Positive = show the lyrics later, negative = show them earlier.
   static Future<int> offsetFor(String id) async => (await _loadOffsets())[id] ?? 0;
 
   static Future<void> setOffset(String id, int ms) async {
@@ -337,12 +337,12 @@ class LyricsService {
     } catch (_) {}
   }
 
-  // ---------- Caption diye auto sync ----------
+  // ---------- Auto sync using captions ----------
   static const _np = MethodChannel('sur/newpipe');
   static final _vttTime = RegExp(r'(?:(\d+):)?(\d+):(\d+)[.,](\d+)\s*-->');
   static final _tag = RegExp(r'<[^>]+>');
 
-  /// VTT theke cue shuru-r shomoy (sec). [Music], ♪ shudhu ei dhoroner cue bad.
+  /// Cue start times (seconds) from a VTT. Cues like [Music] and ♪ are ignored.
   static List<double> _cueStarts(String vtt) {
     final out = <double>[];
     final lines = vtt.split('\n');
@@ -364,8 +364,8 @@ class LyricsService {
     return out;
   }
 
-  /// Video r caption r shomoy er shathe LRC er shomoy mili'e kototuku shift dorkar ber kore (ms).
-  /// Fark ta spasto na hole 0 (kichu kori na).
+  /// Finds how much shift is needed to align the LRC times with the video's caption times (ms).
+  /// Returns 0 (does nothing) if the difference isn't clear.
   static Future<Map<String, dynamic>?> _captionsRaw(Track t) async {
     if (!Platform.isAndroid) return null;
     try {
@@ -392,7 +392,7 @@ class LyricsService {
         debugPrint('[Mashify] captions: too few cues (${cues.length}) / lines (${lines.length})');
         return 0;
       }
-      // Shob line er shomoy sorie sorie dekhi kon fark e caption er cue gulor shathe sobcheye mile
+      // Try every shift and see which one makes the lines best match the caption cues
       double score(double d) {
         var sum = 0.0;
         for (final l in lines) {
@@ -418,11 +418,11 @@ class LyricsService {
       debugPrint('[Mashify] captions lang=${r?['lang']} auto=${r?['auto']} cues=${cues.length} '
           'first=${cues.first}s | lyrics first=${lines.first}s | best shift ${best.key}s '
           '(score ${best.value.toStringAsFixed(2)}, no-shift ${s0.toStringAsFixed(2)}, median ${median.toStringAsFixed(2)})');
-      // Auto caption shobshomoy ~3s pore shuru hoy, tai oi poriman bad dei
+      // Auto captions always start ~3s late, so subtract that
       final lag = (r?['auto'] == true) ? 3.0 : 0.0;
       final d = best.key > 0 ? best.key - lag : best.key - lag;
       final clearlyBetter = best.value <= 0.7 * s0 && best.value <= 0.7 * median && best.value < 2.2;
-      // Chhoto fark (<6s) ASR er noise hote pare — shudhu boro fark thik kori
+      // A small shift (<6s) may just be ASR noise, so only fix large shifts
       if (!clearlyBetter || best.key.abs() < 6) return 0;
       debugPrint('[Mashify] captions: auto sync ${d.toStringAsFixed(1)}s');
       return (d * 1000).round();
@@ -434,7 +434,7 @@ class LyricsService {
 
   static bool _hasBengali(String s) => s.codeUnits.any((c) => c >= 0x0980 && c <= 0x09FF);
 
-  /// Sob line English letter e. Urdu (Arabic script) online e, baki offline e.
+  /// Every line in English letters. Urdu (Arabic script) online, the rest offline.
   static Future<Lyrics> _finish(Lyrics l) async {
     final plainLines = l.plain?.split('\n') ?? const <String>[];
     final arabic = <String>{
@@ -443,7 +443,7 @@ class LyricsService {
     }.take(140).toList();
     final map = <String, String>{};
     if (arabic.isNotEmpty) await _online(arabic, map);
-    // Bangla lekha Bangla-i thakbe; baki sob bhasha (Hindi, Urdu ...) English letter e
+    // Bangla stays in Bangla; every other language (Hindi, Urdu ...) becomes English letters
     String conv(String s) => _hasBengali(s) ? s : (map[s] ?? romanizeLine(s));
     return Lyrics(
       offsetMs: l.offsetMs,

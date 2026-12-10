@@ -1,6 +1,6 @@
 #!/bin/bash
-# Sur — Android + iOS native setup (background audio, notification, lock screen)
-# Project folder theke chalao:  bash setup_native.sh
+# Mashify: Android + iOS native setup (background audio, notification, lock screen)
+# Run from the project folder:  bash setup_native.sh
 set -e
 cd "$(dirname "$0")"
 
@@ -39,7 +39,7 @@ cat > "$MF" <<'EOF'
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application
-        android:label="Sur"
+        android:label="Mashify"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -100,7 +100,7 @@ cp "$PL" "$PL.bak"
 $PB -c "Delete :UIBackgroundModes" "$PL" 2>/dev/null || true
 $PB -c "Add :UIBackgroundModes array" "$PL"
 $PB -c "Add :UIBackgroundModes:0 string audio" "$PL"
-$PB -c "Set :CFBundleDisplayName Sur" "$PL" 2>/dev/null || $PB -c "Add :CFBundleDisplayName string Sur" "$PL"
+$PB -c "Set :CFBundleDisplayName Mashify" "$PL" 2>/dev/null || $PB -c "Add :CFBundleDisplayName string Mashify" "$PL"
 echo "✅ $PL"
 
 echo ""

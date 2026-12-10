@@ -1,6 +1,6 @@
 #!/bin/bash
-# Mashify APK baniye "Mashify-<version>.apk" nam e Desktop/ba project folder e rakhe.
-# Chalao:  bash build_apk.sh
+# Builds the APK as "Mashify-<version>.apk" and puts it on the Desktop or in the project folder.
+# Run:  bash build_apk.sh
 set -e
 cd "$(dirname "$0")"
 VER=$(grep -m1 '^version:' pubspec.yaml | sed 's/version:[[:space:]]*//; s/+.*//')
