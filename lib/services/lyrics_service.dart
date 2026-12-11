@@ -139,13 +139,38 @@ class LyricsService {
     }
     final results = await Future.wait(jobs);
     final ids = <Object?>{};
-    final all = <Map<String, dynamic>>[
+    var all = <Map<String, dynamic>>[
       for (final list in results)
         for (final r in list)
           if (ids.add(r['id'] ?? '${r['trackName']}|${r['duration']}')) r,
     ];
     // all requests failed = no internet; don't cache "not found"
     if (all.isEmpty && failed > 0 && failed == jobs.length) throw const HttpException('lyrics: network error');
+
+    // Drop results for a different song: a close duration alone isn't enough
+    // (e.g. "Eka Eka" must not get the lyrics of "Eka wassak").
+    final segs = <String>{
+      for (final x in rawTitle.split(RegExp(r'[|\-–]'))) _clean(x),
+      title,
+      songOnly,
+      alt,
+    }..removeWhere((e) => e.trim().isEmpty);
+    for (final x in segs.toList()) {
+      if (hasIndicScript(x)) segs.add(romanize(x));
+    }
+    final artistNorm = _norm(artist);
+    final before = all.length;
+    all = [
+      for (final r in all)
+        if (_nameMatches('${r['trackName'] ?? ''}', segs) ||
+            (artistNorm.length >= 3 &&
+                _norm('${r['artistName'] ?? ''}').contains(artistNorm) &&
+                dur != null &&
+                r['duration'] != null &&
+                ((r['duration'] as num).toInt() - dur).abs() <= 3))
+          r,
+    ];
+    debugPrint('[Mashify] lyrics name filter: $before -> ${all.length}');
 
     // Many people upload different timings for the same song, so a matching duration
     // doesn't guarantee matching timing. Of all synced lyrics with a close duration (<=10s),
@@ -227,6 +252,33 @@ class LyricsService {
       }
     }
     return (best != null && bestDiff <= tol) ? best : null;
+  }
+
+  static String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+
+  static Set<String> _tokens(String s) => s
+      .toLowerCase()
+      .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
+      .where((e) => e.isNotEmpty)
+      .toSet();
+
+  /// True if a LRCLIB track name looks like the same song as one of the title parts.
+  static bool _nameMatches(String candidate, Set<String> segs) {
+    final cn = _norm(candidate);
+    if (cn.length < 2) return false;
+    final ct = _tokens(candidate);
+    for (final seg in segs) {
+      final sn = _norm(seg);
+      if (sn.isEmpty) continue;
+      if (cn == sn) return true;
+      if (sn.length >= 4 && cn.contains(sn)) return true;
+      if (cn.length >= 4 && sn.contains(cn) && seg.trim().split(RegExp(r'\s+')).length <= 4) return true;
+      final st = _tokens(seg);
+      final inter = ct.intersection(st).length;
+      final union = ct.union(st).length;
+      if (union > 0 && inter / union >= 0.6) return true;
+    }
+    return false;
   }
 
   static Future<Map<String, dynamic>?> _get(Map<String, String> params) async {

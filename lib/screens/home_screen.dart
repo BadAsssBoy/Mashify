@@ -15,6 +15,7 @@ import '../widgets/section_row.dart';
 import '../widgets/track_tile.dart';
 import 'category_screen.dart';
 import 'collection_screen.dart';
+import 'music_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.onSearchTap});
@@ -46,16 +47,12 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   static const _discoverKey = '__discover';
 
   final _scroll = ScrollController();
-  // All / Music: the data for the two tabs is kept separately
-  bool _music = false;
-  final Map<int, List<Track>> _dataAll = {}, _dataMusic = {};
-  final Set<int> _failedAll = {}, _failedMusic = {};
-  final Map<int, String> _usedAll = {}, _usedMusic = {};
-  final Set<int> _reqAll = {}, _reqMusic = {}; // which sections have started loading
-  Map<int, List<Track>> get _data => _music ? _dataMusic : _dataAll;
-  Set<int> get _failed => _music ? _failedMusic : _failedAll;
-  Map<int, String> get _usedQuery => _music ? _usedMusic : _usedAll;
-  Set<int> get _requested => _music ? _reqMusic : _reqAll;
+  // The Music tab lives in MusicScreen and shares nothing with this tab.
+  bool _musicTab = false;
+  final Map<int, List<Track>> _data = {};
+  final Set<int> _failed = {};
+  final Map<int, String> _usedQuery = {};
+  final Set<int> _requested = {}; // which sections have started loading
 
   bool _feedRequested = false;
   List<Track> _feedCached = const [];
@@ -80,10 +77,8 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     // Show the previous songs immediately; new ones load in the background
     final cache = LibraryScope.read(context).homeCache;
     for (var i = 0; i < _sections.length; i++) {
-      final c = cache[_key(i, false)];
-      if (c != null && c.isNotEmpty) _dataAll[i] = c;
-      final m = cache[_key(i, true)];
-      if (m != null && m.isNotEmpty) _dataMusic[i] = m;
+      final c = cache[_key(i)];
+      if (c != null && c.isNotEmpty) _data[i] = c;
     }
     _feedCached = cache[_feedKey] ?? const [];
   }
@@ -96,50 +91,23 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
 
   /// Sections load lazily when they scroll into view, so Home opens fast.
   void _ensure(int i) {
-    if (_requested.add(i)) _loadSection(i, _gen, _music);
+    if (_requested.add(i)) _loadSection(i, _gen);
   }
 
   void _ensureFeed() {
     if (_feedRequested) return;
     _feedRequested = true;
-    _loadFeed(_feedGen, _music);
+    _loadFeed(_feedGen);
   }
 
-  String _key(int i, bool music) => music ? 'mm2:${_sections[i].$1}' : _sections[i].$1;
-  String get _feedKey => _music ? '${_discoverKey}MM2' : _discoverKey;
+  String _key(int i) => _sections[i].$1;
+  String get _feedKey => _discoverKey;
 
   /// All <-> Music
   void _setMode(bool music) {
-    if (_music == music) return;
+    if (_musicTab == music) return;
     HapticFeedback.selectionClick();
-    setState(() {
-      _music = music;
-      _feedGen++;
-      _feedRequested = false;
-      _feed = null;
-      _feedFailed = false;
-      _feedLoading = false;
-      _feedCached = LibraryScope.read(context).homeCache[_feedKey] ?? const [];
-    });
-    if (_scroll.hasClients) _scroll.jumpTo(0);
-  }
-
-  // ---- Music tab: only audio releases (Topic channel / Official Audio / Lyric) ----
-  static final _audioRe = RegExp(r'official audio|\(audio\)|\[audio\]|\baudio\b|lyric', caseSensitive: false);
-  static final _videoishRe = RegExp(
-      r'official video|music video|video song|full video|trailer|teaser|reaction|\blive\b|concert|making of|behind the scenes|interview|shorts|episode|podcast|jukebox|nonstop|mashup',
-      caseSensitive: false);
-  static bool _isAudio(Track t) => t.author.endsWith('- Topic') || _audioRe.hasMatch(t.title);
-  static bool _isVideoish(Track t) => _videoishRe.hasMatch(t.title);
-
-  /// Compilation / album / playlist style videos: the Music tab wants single songs, not collections.
-  static final _compRe = RegExp(
-      r'best of|top \d+|\d+\s*(best|top)|non ?stop|jukebox|collection|all songs|hit songs|top songs|hits|songs\b|playlist|album|\bmix\b|mashup|\bvol\b|part \d+|\bepisode',
-      caseSensitive: false);
-  static bool _isSingleSong(Track t) {
-    if (_isVideoish(t) || _compRe.hasMatch(t.title)) return false;
-    final m = t.duration?.inMinutes;
-    return m == null || m <= 9;
+    setState(() => _musicTab = music);
   }
 
   /// Pull to refresh
@@ -159,40 +127,27 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
   }
 
   /// Song-length videos first (no mixes/live); if too few, show everything.
-  /// In the Music tab: search with "official audio" and keep only audio releases.
-  Future<List<Track>> _fetch(String query, bool music) async {
-    // Android: YouTube Music "Songs" search (Topic/released audio). iOS: "official audio" + filter.
-    final native = defaultTargetPlatform == TargetPlatform.android;
-    final f = await _yt.feed(music && !native ? '$query official audio' : query, music: music);
-    var all = f.items;
-    debugPrint('[Mashify] fetch "$query" music=$music -> ${all.length}: '
-        '${all.take(4).map((t) => '${t.cleanTitle} (${t.author})').join(' | ')}');
-    if (music) {
-      // Music tab: single songs only. Compilations/videos must not slip in via a fallback.
-      all = all.where(_isSingleSong).toList();
-      if (!native) {
-        final strict = all.where(_isAudio).toList();
-        if (strict.length >= 4) all = strict;
-      }
-      return all.take(15).toList();
-    }
+  Future<List<Track>> _fetch(String query) async {
+    final f = await _yt.feed(query);
+    final all = f.items;
+    debugPrint('[Mashify] fetch "$query" -> ${all.length}');
     final short = all.where((t) => (t.duration?.inMinutes ?? 0) <= 15).toList();
     return (short.length >= 4 ? short : all).take(15).toList();
   }
 
-  Future<void> _loadSection(int i, int gen, bool music) async {
+  Future<void> _loadSection(int i, int gen) async {
     List<Track>? result;
     final lib = LibraryScope.read(context);
-    final data = music ? _dataMusic : _dataAll;
-    final failed = music ? _failedMusic : _failedAll;
-    final used = music ? _usedMusic : _usedAll;
-    final key = _key(i, music);
+    final data = _data;
+    final failed = _failed;
+    final used = _usedQuery;
+    final key = _key(i);
     final age = lib.homeAge(key);
     if (_forceGen != gen && data[i] != null && age != null && age < _ttl) return; // cache is fresh, no network needed
     for (final q in _sections[i].$2.take(2)) {
       if (_yt.searchBlocked) break;
       try {
-        final r = await _fetch(q, music);
+        final r = await _fetch(q);
         if (r.length >= 3) {
           result = r;
           used[i] = q;
@@ -222,16 +177,16 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     });
   }
 
-  Future<void> _loadFeed(int gen, bool music) async {
+  Future<void> _loadFeed(int gen) async {
     if (_yt.searchBlocked) {
       if (mounted && gen == _feedGen) setState(() => _feedFailed = true);
       return;
     }
     try {
-      final f = await _yt.feed(_discoverQuery, music: music);
+      final f = await _yt.feed(_discoverQuery);
       if (!mounted || gen != _feedGen) return;
       LibraryScope.read(context)
-          .saveHome(music ? '${_discoverKey}MM2' : _discoverKey, f.items.take(20).toList());
+          .saveHome(_discoverKey, f.items.take(20).toList());
       setState(() {
         _feed = f;
         _feedFailed = false;
@@ -292,38 +247,10 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     final tt = Theme.of(context).textTheme;
     final quick = _data[0];
     final rawFeed = _feed?.items ?? _feedCached;
-    final feedItems = _music ? rawFeed.where(_isSingleSong).toList() : rawFeed;
+    final feedItems = rawFeed;
     final recents = lib.recents.take(15).toList();
 
-    return Scaffold(
-      body: Stack(
-        children: [
-          Positioned(
-            top: -160,
-            left: -80,
-            right: -80,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 700),
-              height: 420,
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  colors: [cs.primary.withValues(alpha: 0.28), Colors.transparent],
-                ),
-              ),
-            ),
-          ),
-          RefreshIndicator(
-            onRefresh: _refresh,
-            edgeOffset: MediaQuery.paddingOf(context).top,
-            child: CustomScrollView(
-              controller: _scroll,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: [
-                // ---------- Top row: avatar + All / Music + shortcuts + search ----------
-                SliverSafeArea(
-                  bottom: false,
-                  sliver: SliverToBoxAdapter(
-                    child: Padding(
+    final topRow = Padding(
                       padding: const EdgeInsets.fromLTRB(16, 10, 12, 0),
                       child: Row(
                         children: [
@@ -337,9 +264,9 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                                     child: Image.asset('assets/icon/icon.png', width: 40, height: 40),
                                   ),
                                   const SizedBox(width: 10),
-                                  _ModeChip(label: 'All', selected: !_music, onTap: () => _setMode(false)),
+                                  _ModeChip(label: 'All', selected: !_musicTab, onTap: () => _setMode(false)),
                                   const SizedBox(width: 8),
-                                  _ModeChip(label: 'Music', selected: _music, onTap: () => _setMode(true)),
+                                  _ModeChip(label: 'Music', selected: _musicTab, onTap: () => _setMode(true)),
                                   const SizedBox(width: 8),
                                   RgbPill(
                                     delay: const Duration(milliseconds: 200),
@@ -369,7 +296,39 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                           ),
                         ],
                       ),
-                    ),
+                    );
+
+    return Scaffold(
+      body: _musicTab
+          ? MusicScreen(header: SafeArea(bottom: false, child: topRow))
+          : Stack(
+        children: [
+          Positioned(
+            top: -160,
+            left: -80,
+            right: -80,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 700),
+              height: 420,
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  colors: [cs.primary.withValues(alpha: 0.28), Colors.transparent],
+                ),
+              ),
+            ),
+          ),
+          RefreshIndicator(
+            onRefresh: _refresh,
+            edgeOffset: MediaQuery.paddingOf(context).top,
+            child: CustomScrollView(
+              controller: _scroll,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                // ---------- Top row: avatar + All / Music + shortcuts + search ----------
+                SliverSafeArea(
+                  bottom: false,
+                  sliver: SliverToBoxAdapter(
+                    child: topRow,
                   ),
                 ),
 
@@ -406,10 +365,10 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
 
                 // ---------- Carousels ----------
                 for (var i = 0; i < _sections.length; i++)
-                  if (!_failed.contains(i)) // if loading fails, hide the section
+                    if (!_failed.contains(i)) // if loading fails, hide the section
                     SliverToBoxAdapter(
                       child: _OnFirstBuild(
-                        key: ValueKey('sec$_gen-$_music-$i'),
+                        key: ValueKey('sec$_gen-$i'),
                         onFirst: () => _ensure(i),
                         child: SectionRow(
                           title: _sections[i].$1,
@@ -449,7 +408,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                       child: TextButton.icon(
                         onPressed: () {
                           setState(() => _feedFailed = false);
-                          _loadFeed(_feedGen, _music);
+                          _loadFeed(_feedGen);
                         },
                         icon: const Icon(Icons.refresh_rounded),
                         label: const Text('Couldn\'t load. Tap to retry'),

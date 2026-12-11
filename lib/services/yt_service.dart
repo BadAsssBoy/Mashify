@@ -360,6 +360,12 @@ class SearchFeed {
     }
   }
 
+  /// Puts [tracks] at the top (skipping ones already listed).
+  void prepend(Iterable<Track> tracks) {
+    final add = [for (final t in tracks) if (_seen.add(t.id)) t];
+    items.insertAll(0, add);
+  }
+
   /// True if new songs were found.
   Future<bool> more() async {
     if (exhausted) return false;

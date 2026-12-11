@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 
 import 'package:material_ui/material_ui.dart';
 import '../widgets/glass.dart';
@@ -105,7 +106,14 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
       if (mounted && gen == _gen) setState(() => _suggestions = s.where((e) => e != q).toList());
     }));
     try {
+      // Android: also search YouTube Music "Songs" (released Topic audio) and list those first,
+      // so a song that has an official audio release plays that version.
+      final songsFuture = defaultTargetPlatform == TargetPlatform.android
+          ? _yt.feed(q, priority: true, music: true).then<SearchFeed?>((f) => f, onError: (Object _) => null)
+          : Future<SearchFeed?>.value(null);
       final f = await _yt.feed(q, priority: true);
+      final songs = await songsFuture;
+      if (songs != null) f.prepend(songs.items.take(8));
       if (!mounted || gen != _gen) return;
       setState(() => _feed = f);
       if (_scroll.hasClients) _scroll.jumpTo(0);
