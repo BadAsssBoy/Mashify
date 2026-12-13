@@ -34,6 +34,8 @@ class Artwork extends StatelessWidget {
         child: CachedNetworkImage(
           imageUrl: url,
           fit: BoxFit.cover,
+          // decode at display size instead of full size: less memory and CPU
+          memCacheWidth: size == null ? null : (size! * MediaQuery.devicePixelRatioOf(context)).round(),
           fadeInDuration: const Duration(milliseconds: 200),
           fadeOutDuration: Duration.zero,
           placeholder: (_, __) => ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHigh),

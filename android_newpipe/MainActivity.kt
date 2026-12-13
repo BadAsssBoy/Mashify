@@ -129,6 +129,11 @@ class MainActivity : AudioServiceActivity() {
                         if (q == null) result.error("ARG", "q missing", null)
                         else run { NewPipeBridge.search(q, call.argument<Boolean>("music") == true) }
                     }
+                    "artistPhoto" -> {
+                        val n = call.argument<String>("name")
+                        if (n == null) result.error("ARG", "name missing", null)
+                        else run { NewPipeBridge.artistPhoto(n) }
+                    }
                     "searchMore" -> {
                         val t = call.argument<String>("token")
                         if (t == null) result.error("ARG", "token missing", null)

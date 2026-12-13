@@ -50,11 +50,15 @@ class _RootShellState extends State<RootShell> {
             data: Theme.of(context).copyWith(scaffoldBackgroundColor: Colors.transparent),
             child: IndexedStack(
               index: _tab,
+              // hidden tabs must not keep running their animations (battery / heat)
               children: [
-                HomeScreen(onSearchTap: () => setState(() => _tab = 1)),
-                const SearchScreen(),
-                const LibraryScreen(),
-                const ProfileScreen(),
+                for (final (i, page) in [
+                  HomeScreen(onSearchTap: () => setState(() => _tab = 1)),
+                  const SearchScreen(),
+                  const LibraryScreen(),
+                  const ProfileScreen(),
+                ].indexed)
+                  TickerMode(enabled: i == _tab, child: page),
               ],
             ),
           ),

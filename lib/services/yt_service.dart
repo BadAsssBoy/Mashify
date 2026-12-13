@@ -203,7 +203,7 @@ class YtService {
   /// Stream links are cached for 2 hours: once resolved, the next play is instant.
   Future<List<NpStream>> newPipeStreams(String id, {bool force = false}) {
     final c = _npCache[id];
-    if (!force && c != null && DateTime.now().difference(c.at) < const Duration(minutes: 40)) {
+    if (!force && c != null && DateTime.now().difference(c.at) < const Duration(minutes: 90)) {
       return Future.value(c.streams);
     }
     if (force) {
@@ -218,11 +218,56 @@ class YtService {
     f = _fetchNewPipe(id).timeout(const Duration(seconds: 30)).then((s) {
       debugPrint('[Mashify] $id newpipe resolved in ${sw.elapsedMilliseconds}ms');
       _npCache[id] = _NpEntry(s, DateTime.now());
+      if (_npCache.length > 80) {
+        // keep memory bounded: drop the oldest entries
+        final old = _npCache.entries.toList()..sort((a, b) => a.value.at.compareTo(b.value.at));
+        for (final e in old.take(20)) {
+          _npCache.remove(e.key);
+        }
+      }
       return s;
     }).whenComplete(() {
       if (identical(_npInflight[id], f)) _npInflight.remove(id);
     });
     return _npInflight[id] ??= f;
+  }
+
+  final _pfQueue = <String>[];
+  var _pfActive = 0;
+  DateTime _pfPausedUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Resolves links for songs that are on screen but not tapped yet, one at a time in the
+  /// background, so tapping one starts playback immediately.
+  void prefetchLater(Iterable<String> ids) {
+    if (!Platform.isAndroid) return;
+    // right after a tap the UI rebuilds and would re-queue every visible card; stay quiet so the
+    // tapped song and the next one in the queue resolve at full speed
+    if (DateTime.now().isBefore(_pfPausedUntil)) return;
+    for (final id in ids) {
+      final c = _npCache[id];
+      final fresh = c != null && DateTime.now().difference(c.at) < const Duration(minutes: 90);
+      if (!fresh && !_pfQueue.contains(id)) _pfQueue.add(id);
+    }
+    // keep only the most recent requests: older ones scrolled off screen
+    if (_pfQueue.length > 10) _pfQueue.removeRange(0, _pfQueue.length - 10);
+    _pfPump();
+  }
+
+  /// A song was tapped: drop the waiting background work so the tapped song resolves fastest.
+  void cancelPrefetch() {
+    _pfQueue.clear();
+    _pfPausedUntil = DateTime.now().add(const Duration(seconds: 10));
+  }
+
+  void _pfPump() {
+    while (_pfActive < 1 && _pfQueue.isNotEmpty) {
+      final id = _pfQueue.removeAt(0);
+      _pfActive++;
+      newPipeStreams(id).then<void>((_) {}, onError: (_) {}).whenComplete(() {
+        _pfActive--;
+        _pfPump();
+      });
+    }
   }
 
   /// Resolves the next song's link in advance (Android).

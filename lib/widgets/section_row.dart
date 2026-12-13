@@ -89,6 +89,8 @@ class SectionRow extends StatelessWidget {
               );
             }
             final v = videos![i];
+            // this card is on screen (or about to be): resolve its stream link in the background
+            PlayerScope.read(context).yt.prefetchLater([v.id]);
             final isCurrent = current?.id == v.id;
             return Listener(
               onPointerDown: (_) => PlayerScope.read(context).yt.prefetch(v.id),

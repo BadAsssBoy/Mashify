@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'glass.dart';
+import 'throttled_spin.dart';
 
 /// Spotify "Wrapped"-style dark pill: an RGB border that rotates around it.
 class RgbPill extends StatefulWidget {
@@ -21,8 +22,7 @@ class RgbPill extends StatefulWidget {
 }
 
 class _RgbPillState extends State<RgbPill> with SingleTickerProviderStateMixin {
-  late final AnimationController _spin =
-      AnimationController(vsync: this, duration: const Duration(seconds: 7))..repeat();
+  late final ThrottledSpin _spin = ThrottledSpin(this, period: const Duration(seconds: 7), fps: 20);
   bool _down = false;
   bool _shown = false;
 

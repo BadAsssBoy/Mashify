@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../models/track.dart';
 import '../services/player_controller.dart';
 import '../services/yt_service.dart';
 import '../widgets/common.dart';
@@ -75,6 +76,14 @@ class _CategoryScreenState extends State<CategoryScreen> {
     if (mounted) setState(() => _loadingMore = false);
   }
 
+  /// For autoplay: loads the next page and returns the whole list so far.
+  Future<List<Track>> _moreItems() async {
+    final f = _feed;
+    if (f == null || f.exhausted) return const [];
+    await f.more();
+    return List.of(f.items);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = PlayerScope.of(context);
@@ -109,7 +118,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
                       scale: 0.92,
                       onTap: () {
                         HapticFeedback.mediumImpact();
-                        c.playFrom(items, 0);
+                        c.playFrom(items, 0, loadMore: _moreItems);
                       },
                       child: Container(
                         width: 56,
@@ -143,7 +152,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
               itemBuilder: (context, i) => TrackTile(
                 track: items[i],
                 isCurrent: c.current?.id == items[i].id,
-                onTap: () => c.playFrom(items, i),
+                onTap: () => c.playFrom(items, i, loadMore: _moreItems),
               ),
             ),
           if (_loadingMore || (_feed != null && !_feed!.exhausted && !_loading))

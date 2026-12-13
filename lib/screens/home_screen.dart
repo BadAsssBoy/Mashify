@@ -162,10 +162,8 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     final ok = result;
     if (ok != null) LibraryScope.read(context).saveHome(key, ok);
     // Pre-resolve stream links for the first 2 songs of the top sections so playback starts instantly on tap
-    if (ok != null && i < 3 && !_yt.searchBlocked) {
-      for (final t in ok.take(2)) {
-        _yt.prefetch(t.id);
-      }
+    if (ok != null && !_yt.searchBlocked) {
+      _yt.prefetchLater(ok.take(3).map((t) => t.id));
     }
     setState(() {
       if (ok == null) {
@@ -250,7 +248,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     final feedItems = rawFeed;
     final recents = lib.recents.take(15).toList();
 
-    final topRow = Padding(
+    final topRow = RepaintBoundary(child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 10, 12, 0),
                       child: Row(
                         children: [
@@ -296,7 +294,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                           ),
                         ],
                       ),
-                    );
+                    ));
 
     return Scaffold(
       body: _musicTab
@@ -355,12 +353,12 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                 // ---------- Recently played ----------
                 if (recents.isNotEmpty)
                   SliverToBoxAdapter(
-                    child: SectionRow(
+                    child: RepaintBoundary(child: SectionRow(
                       title: 'Recently played',
                       videos: recents,
                       onPlay: (idx) => c.playFrom(recents, idx),
                       onSeeAll: () => _open(CollectionKind.recents),
-                    ),
+                    )),
                   ),
 
                 // ---------- Carousels ----------
@@ -503,8 +501,9 @@ class _OnFirstBuildState extends State<_OnFirstBuild> {
     });
   }
 
+  // Own layer per section: scrolling moves the cached layer instead of re-painting everything.
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => RepaintBoundary(child: widget.child);
 }
 
 

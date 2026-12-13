@@ -137,9 +137,9 @@ class ChunkedHttpSource extends StreamAudioSource {
   }
 
   Stream<List<int>> _stream(int from, int to) async* {
-    // first chunk is small (128 KiB) so playback starts almost instantly; the rest are 1 MiB
+    // First piece 256 KiB (~15 s of audio) so playback starts sooner, the rest 1 MiB
     Future<Uint8List> kick(int p) =>
-        _fetch(p, math.min(p + (p == from ? 128 * 1024 : chunkSize), to) - 1);
+        _fetch(p, math.min(p + (p == from ? 256 * 1024 : chunkSize), to) - 1);
     var pos = from;
     Future<Uint8List>? next = pos < to ? kick(pos) : null;
     next?.then<void>((_) {}, onError: (_) {}); // so a cancelled request on seek doesn't raise an unhandled error

@@ -12,6 +12,7 @@ import '../services/library_controller.dart';
 import '../services/player_controller.dart';
 import '../widgets/common.dart';
 import '../widgets/lyrics_view.dart';
+import '../widgets/throttled_spin.dart';
 import '../widgets/track_menu.dart';
 
 class NowPlayingScreen extends StatefulWidget {
@@ -599,8 +600,7 @@ class _RgbProgressFrame extends StatefulWidget {
 }
 
 class _RgbProgressFrameState extends State<_RgbProgressFrame> with SingleTickerProviderStateMixin {
-  late final AnimationController _spin =
-      AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat();
+  late final ThrottledSpin _spin = ThrottledSpin(this, period: const Duration(seconds: 4), fps: 30);
 
   @override
   void dispose() {
@@ -655,12 +655,24 @@ class _RgbBorderPainter extends CustomPainter {
     Color(0xFFFF1744),
   ];
 
+  static Path? _cachePath;
+  static PathMetric? _cacheMetric;
+  static Size? _cacheSize;
+  static double? _cacheRadius;
+
   @override
   void paint(Canvas canvas, Size size) {
     const w = 4.5;
     final rect = (Offset.zero & size).deflate(w / 2);
     final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius - w / 2));
-    final full = Path()..addRRect(rrect);
+    // The outline only depends on size/radius, so measure it once instead of every frame
+    if (_cachePath == null || _cacheSize != size || _cacheRadius != radius) {
+      _cachePath = Path()..addRRect(rrect);
+      _cacheMetric = _cachePath!.computeMetrics().first;
+      _cacheSize = size;
+      _cacheRadius = radius;
+    }
+    final full = _cachePath!;
 
     // faint track
     canvas.drawPath(
@@ -673,7 +685,7 @@ class _RgbBorderPainter extends CustomPainter {
     if (progress <= 0) return;
 
     // progress part (clockwise from the top-left)
-    final metric = full.computeMetrics().first;
+    final metric = _cacheMetric!;
     final part = metric.extractPath(0, metric.length * progress);
 
     final shader = SweepGradient(
@@ -686,11 +698,10 @@ class _RgbBorderPainter extends CustomPainter {
       part,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = w + 5
+        ..strokeWidth = w + 6
         ..strokeCap = StrokeCap.round
         ..shader = shader
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8)
-        ..color = Colors.white.withValues(alpha: 0.6),
+        ..color = Colors.white.withValues(alpha: 0.22),
     );
     canvas.drawPath(
       part,
@@ -728,8 +739,8 @@ class _AmbientBackdrop extends StatefulWidget {
 }
 
 class _AmbientBackdropState extends State<_AmbientBackdrop> with SingleTickerProviderStateMixin {
-  late final AnimationController _t =
-      AnimationController(vsync: this, duration: const Duration(seconds: 30))..repeat();
+  // slow drifting lights: 15 fps is indistinguishable from 120 fps here
+  late final ThrottledSpin _t = ThrottledSpin(this, period: const Duration(seconds: 30), fps: 15);
 
   @override
   void dispose() {

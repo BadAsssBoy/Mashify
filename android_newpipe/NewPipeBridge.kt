@@ -3,6 +3,7 @@ package __PKG__
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
@@ -48,6 +49,21 @@ object NewPipeBridge {
         val handler = svc.searchQHFactory.fromQuery(query, listOf(if (music) "music_songs" else "videos"), "")
         val info = SearchInfo.getInfo(svc, handler)
         return pack(handler, info.relatedItems, info.nextPage)
+    }
+
+    /** Official artist photo: the first YouTube Music "Artists" result whose name matches. */
+    fun artistPhoto(name: String): Map<String, Any?> {
+        ensureInit()
+        val svc = ServiceList.YouTube
+        val handler = svc.searchQHFactory.fromQuery(name, listOf("music_artists"), "")
+        val info = SearchInfo.getInfo(svc, handler)
+        val want = name.lowercase().filter { it.isLetterOrDigit() }
+        val hit = info.relatedItems.filterIsInstance<ChannelInfoItem>().firstOrNull {
+            val n = it.name.lowercase().filter { c -> c.isLetterOrDigit() }
+            n == want || n.contains(want) || (n.length >= 4 && want.contains(n))
+        }
+        val url = hit?.thumbnails?.maxByOrNull { it.height }?.url
+        return mapOf("url" to url, "name" to hit?.name)
     }
 
     fun searchMore(token: String): Map<String, Any?> {

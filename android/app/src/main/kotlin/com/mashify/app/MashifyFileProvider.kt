@@ -2,5 +2,5 @@ package com.mashify.app
 
 import androidx.core.content.FileProvider
 
-/** App update APK install korar jonno (FileProvider). */
+/** FileProvider used to install the app-update APK. */
 class MashifyFileProvider : FileProvider()

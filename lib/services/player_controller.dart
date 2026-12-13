@@ -11,6 +11,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
+import '../core/music_filter.dart';
 import '../models/track.dart';
 import 'chunked_source.dart';
 import 'audio_handler.dart';
@@ -61,7 +62,8 @@ class PlayerController extends ChangeNotifier {
       androidLoadControl: AndroidLoadControl(
         minBufferDuration: Duration(seconds: 30),
         maxBufferDuration: Duration(seconds: 90),
-        bufferForPlaybackDuration: Duration(seconds: 2),
+        // start after 0.6s of audio instead of 2s; the big min/max buffer still prevents stalls
+        bufferForPlaybackDuration: Duration(milliseconds: 600),
         bufferForPlaybackAfterRebufferDuration: Duration(seconds: 5),
         backBufferDuration: Duration(seconds: 15),
       ),
@@ -116,8 +118,14 @@ class PlayerController extends ChangeNotifier {
   }
 
   // ---------- Queue ----------
-  Future<void> playFrom(List<Track> list, int i, {bool shuffled = false}) {
+  /// Returns the source list again (grown), so the queue can continue past what was loaded at tap time.
+  Future<List<Track>> Function()? _loadMore;
+  bool _extending = false;
+
+  Future<void> playFrom(List<Track> list, int i,
+      {bool shuffled = false, Future<List<Track>> Function()? loadMore}) {
     if (list.isEmpty) return Future.value();
+    _loadMore = loadMore;
     _original = List.of(list);
     if (shuffled) _shuffle = true;
     if (_shuffle) {
@@ -339,10 +347,53 @@ class PlayerController extends ChangeNotifier {
     return ok;
   }
 
+  /// Autoplay: when only a few songs remain, append more so Next never runs dry
+  /// (like Spotify / YT Music). First the source list's next page, otherwise songs by the same artist.
+  Future<void> _maybeExtend() async {
+    if (_extending || _index < 0 || _queue.length - _index > 3) return;
+    _extending = true;
+    try {
+      final seen = _queue.map((t) => t.id).toSet();
+      var add = <Track>[];
+      final more = _loadMore;
+      if (more != null) {
+        try {
+          add = (await more()).where((t) => !seen.contains(t.id)).toList();
+        } catch (_) {/* fall back to the artist mix */}
+      }
+      if (add.isEmpty) add = await _artistMix(seen);
+      if (add.isEmpty) return;
+      add = add.take(20).toList();
+      _queue.addAll(add);
+      _original.addAll(add);
+      debugPrint('[Mashify] autoplay: +${add.length} songs');
+      notifyListeners();
+    } finally {
+      _extending = false;
+    }
+  }
+
+  /// More songs by the current artist (single songs only), skipping ones already queued.
+  Future<List<Track>> _artistMix(Set<String> seen) async {
+    final cur = current;
+    if (cur == null || yt.searchBlocked) return const [];
+    for (final q in [cur.cleanArtist, '${cur.cleanArtist} ${cur.cleanTitle}']) {
+      if (q.trim().isEmpty) continue;
+      try {
+        final f = await MusicFilter.search(yt, q);
+        final fresh = MusicFilter.clean(f.items).where((t) => !seen.contains(t.id)).toList();
+        if (fresh.length >= 3) return fresh;
+      } catch (_) {/* try the next query */}
+    }
+    return const [];
+  }
+
   Future<void> _playAt(int i) async {
     if (i < 0 || i >= _queue.length) return;
     final token = ++_token;
     _index = i;
+    unawaited(_maybeExtend());
+    yt.cancelPrefetch();
     _resolving = true;
     _error = null;
     _recoverCount = 0;

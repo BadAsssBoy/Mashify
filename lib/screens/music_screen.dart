@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/music_filter.dart';
 import '../core/utils.dart';
 import '../models/track.dart';
 import '../services/library_controller.dart';
@@ -17,40 +17,25 @@ import '../widgets/track_menu.dart';
 
 const _kGreen = Color(0xFF1ED760);
 
-/// Rules for what counts as a single released song (no compilations, videos or mixes).
-class MusicFilter {
-  static final _audioRe = RegExp(r'official audio|\(audio\)|\[audio\]|\baudio\b|lyric', caseSensitive: false);
-  static final _videoishRe = RegExp(
-      r'official video|music video|video song|full video|trailer|teaser|reaction|\blive\b|concert|making of|behind the scenes|interview|shorts|episode|podcast|jukebox|nonstop|mashup',
-      caseSensitive: false);
-  static final _compRe = RegExp(
-      r'best of|top \d+|\d+\s*(best|top)|non ?stop|jukebox|collection|all songs|hit songs|top songs|hits|songs\b|playlist|album|\bmix\b|mashup|\bvol\b|part \d+|\bepisode',
-      caseSensitive: false);
+/// Same song under different ids (Topic upload vs lyric video) gets the same key.
+String _songKey(Track t) => '${MusicFilter.norm(t.cleanTitle)}|${MusicFilter.norm(t.cleanArtist)}';
 
-  static bool isAudio(Track t) => t.author.endsWith('- Topic') || _audioRe.hasMatch(t.title);
+List<Track> _uniq(List<Track> l) {
+  final seen = <String>{};
+  return [for (final t in l) if (seen.add(_songKey(t))) t];
+}
 
-  static bool isSingleSong(Track t) {
-    if (_videoishRe.hasMatch(t.title) || _compRe.hasMatch(t.title)) return false;
-    final m = t.duration?.inMinutes;
-    return m == null || m <= 9;
-  }
-
-  /// Searches the music catalog and keeps only single songs.
-  /// Android uses the YouTube Music "Songs" filter; iOS searches "official audio" and prefers audio uploads.
-  static Future<SearchFeed> search(YtService yt, String query, {bool priority = false}) {
-    final native = defaultTargetPlatform == TargetPlatform.android;
-    return yt.feed(native ? query : '$query official audio', priority: priority, music: true);
-  }
-
-  static List<Track> clean(List<Track> items) {
-    final native = defaultTargetPlatform == TargetPlatform.android;
-    var all = items.where(isSingleSong).toList();
-    if (!native) {
-      final strict = all.where(isAudio).toList();
-      if (strict.length >= 4) all = strict;
+/// Round-robin merge of several lists, dropping repeated songs.
+List<Track> _interleave(List<List<Track>> lists) {
+  final seen = <String>{};
+  final out = <Track>[];
+  final longest = lists.fold<int>(0, (m, l) => l.length > m ? l.length : m);
+  for (var n = 0; n < longest; n++) {
+    for (final l in lists) {
+      if (n < l.length && seen.add(_songKey(l[n]))) out.add(l[n]);
     }
-    return all;
   }
+  return out;
 }
 
 /// The Music tab: its own sections, its own cache and its own feed.
@@ -66,23 +51,66 @@ class MusicScreen extends StatefulWidget {
 }
 
 class _MusicScreenState extends State<MusicScreen> {
-  /// (title, [queries]). Index 0 feeds the featured release and the "Top songs" chart.
+  /// (title, [queries]). Index 0 is "New releases" (merged from several queries, feeds the hero).
   static const _sections = <(String, List<String>)>[
-    ('New releases', ['new bangla songs', 'bangla new song', 'new songs']),
-    ('Bangladeshi', ['bangladeshi songs', 'bangladesh new song', 'bangladeshi band songs']),
-    ('Bollywood', ['bollywood new songs', 'arijit singh songs', 'hindi songs']),
-    ('Coke Studio', ['coke studio bangla', 'coke studio songs']),
-    ('Lo-fi', ['lofi songs', 'chill songs']),
-    ('Classics', ['old bangla songs', 'kishore kumar songs', 'evergreen hindi songs']),
-    ('English pop', ['english pop songs', 'ed sheeran songs']),
-    ('Hip-hop', ['hip hop songs', 'eminem songs']),
-    ('Acoustic', ['acoustic songs', 'unplugged songs']),
+    ('New releases', _newQueries),
+    ('Top songs', ['bangla hit songs', 'top bangla songs']),
+    ('Tahsan', ['tahsan', 'tahsan khan']),
+    ('Habib Wahid', ['habib wahid']),
+    ('Coke Studio Bangla', ['coke studio bangla']),
+    ('Arnob', ['arnob', 'arnob songs']),
+    ('Minar Rahman', ['minar rahman']),
+    ('Imran Mahmudul', ['imran mahmudul']),
+    ('Pritom Hasan', ['pritom hasan']),
+    ('Shironamhin', ['shironamhin']),
+    ('Ayub Bachchu', ['ayub bachchu']),
+    ('Arijit Singh', ['arijit singh songs']),
+    ('Atif Aslam', ['atif aslam songs']),
+    ('Shreya Ghoshal', ['shreya ghoshal']),
+    ('Jubin Nautiyal', ['jubin nautiyal']),
+    ('Kishore Kumar', ['kishore kumar']),
+    ('Anuv Jain', ['anuv jain']),
+    ('Ed Sheeran', ['ed sheeran']),
+    ('Taylor Swift', ['taylor swift']),
+    ('The Weeknd', ['the weeknd']),
+    ('Eminem', ['eminem']),
   ];
+  static const _newQueries = [
+    'new bangla songs 2026',
+    'new hindi songs 2026',
+    'new english songs 2026',
+  ];
+  /// Sections that are one artist's songs (New releases, Top songs and Coke Studio Bangla are mixed).
+  static const _mixedTitles = {'New releases', 'Top songs', 'Coke Studio Bangla'};
+
+  /// Every single-artist section title; mixed sections (except New releases) never contain these artists.
+  static final _artistNames = [for (final s in _sections) if (!_mixedTitles.contains(s.$1)) s.$1];
+
+  /// Song key -> section index, for the mixed sections, so one song shows in only one of them.
+  final Map<String, int> _claimed = {};
+
+  /// Applies the section's rules: original releases only, the right artist, no repeats, no overlap.
+  List<Track> _rules(int i, List<Track> songs) {
+    final title = _sections[i].$1;
+    var out = _uniq(songs);
+    if (!_mixedTitles.contains(title)) {
+      out = out.where((t) => MusicFilter.artistMatches(t, title)).toList();
+    } else if (i != 0) {
+      out = out
+          .where((t) =>
+              !_artistNames.any((a) => MusicFilter.artistMatches(t, a)) &&
+              (_claimed[_songKey(t)] ?? i) == i)
+          .toList();
+    }
+    return out;
+  }
   static const _feedQuery = 'new songs';
   static const _ttl = Duration(hours: 8);
+  /// New releases go stale faster than artist catalogs.
+  static const _newTtl = Duration(hours: 2);
 
-  static String _key(int i) => 'music3:${_sections[i].$1}';
-  static const _feedKey = 'music3:__feed';
+  static String _key(int i) => 'music5:${_sections[i].$1}';
+  static const _feedKey = 'music5:__feed';
 
   final _scroll = ScrollController();
   final Map<int, List<Track>> _data = {};
@@ -103,7 +131,14 @@ class _MusicScreenState extends State<MusicScreen> {
     final cache = LibraryScope.read(context).homeCache;
     for (var i = 0; i < _sections.length; i++) {
       final c = cache[_key(i)];
-      if (c != null && c.isNotEmpty) _data[i] = c;
+      if (c != null && c.isNotEmpty) {
+        _data[i] = c;
+        if (_mixedTitles.contains(_sections[i].$1) && i != 0) {
+          for (final t in c) {
+            _claimed[_songKey(t)] = i;
+          }
+        }
+      }
     }
     _feedCached = cache[_feedKey] ?? const [];
   }
@@ -114,6 +149,22 @@ class _MusicScreenState extends State<MusicScreen> {
     super.dispose();
   }
 
+  List<Track> _feedClean = const [];
+  int _feedCleanFor = -1;
+  SearchFeed? _feedCleanSrc;
+
+  /// Filtering runs regexes over every item, so only redo it when the feed actually changed.
+  List<Track> _cleanFeed() {
+    final f = _feed;
+    if (f == null) return _feedCached;
+    if (!identical(f, _feedCleanSrc) || f.items.length != _feedCleanFor) {
+      _feedCleanSrc = f;
+      _feedCleanFor = f.items.length;
+      _feedClean = MusicFilter.clean(f.items);
+    }
+    return _feedClean;
+  }
+
   void _ensure(int i) {
     if (_requested.add(i)) _load(i, _gen);
   }
@@ -122,31 +173,39 @@ class _MusicScreenState extends State<MusicScreen> {
     final lib = LibraryScope.read(context);
     final key = _key(i);
     final age = lib.homeAge(key);
-    if (_forceGen != gen && _data[i] != null && age != null && age < _ttl) return;
+    if (_forceGen != gen && _data[i] != null && age != null && age < (i == 0 ? _newTtl : _ttl)) return;
     List<Track>? result;
-    for (final q in _sections[i].$2.take(2)) {
-      if (_yt.searchBlocked) break;
-      try {
-        final f = await MusicFilter.search(_yt, q);
-        final songs = MusicFilter.clean(f.items);
-        debugPrint('[Mashify] music "$q" -> ${f.items.length} raw, ${songs.length} songs: '
-            '${f.items.take(3).map((t) => '${t.cleanTitle} (${t.author})').join(' | ')}');
-        if (songs.length >= 3) {
-          result = songs.take(15).toList();
-          break;
+    if (i == 0) {
+      result = await _loadNew();
+    } else {
+      for (final q in _sections[i].$2.take(2)) {
+        if (_yt.searchBlocked) break;
+        try {
+          final f = await MusicFilter.search(_yt, q);
+          final songs = _rules(i, MusicFilter.clean(f.items));
+          debugPrint('[Mashify] music "$q" -> ${f.items.length} raw, ${songs.length} songs: '
+              '${f.items.take(3).map((t) => '${t.cleanTitle} (${t.author})').join(' | ')}');
+          if (songs.length >= 3) {
+            result = songs.take(15).toList();
+            break;
+          }
+        } catch (e) {
+          debugPrint('[Mashify] music "$q" failed: ${e.toString().split('\n').first}');
         }
-      } catch (e) {
-        debugPrint('[Mashify] music "$q" failed: ${e.toString().split('\n').first}');
       }
     }
     if (!mounted || gen != _gen) return;
     final ok = result;
     if (ok != null) {
-      lib.saveHome(key, ok);
-      if (i < 2 && !_yt.searchBlocked) {
-        for (final t in ok.take(2)) {
-          _yt.prefetch(t.id); // start resolving so playback begins right away
+      if (_mixedTitles.contains(_sections[i].$1) && i != 0) {
+        for (final t in ok) {
+          _claimed[_songKey(t)] = i;
         }
+      }
+      lib.saveHome(key, ok);
+      if (!_yt.searchBlocked) {
+        // start resolving so playback begins right away (the featured section gets more)
+        _yt.prefetchLater(ok.take(i == 0 ? 6 : 3).map((t) => t.id));
       }
     }
     setState(() {
@@ -157,6 +216,23 @@ class _MusicScreenState extends State<MusicScreen> {
         _data[i] = ok;
       }
     });
+  }
+
+  /// New releases: runs every query, then interleaves the results so all languages show up at the top.
+  Future<List<Track>?> _loadNew() async {
+    if (_yt.searchBlocked) return null;
+    final lists = await Future.wait(_newQueries.map((q) async {
+      try {
+        final f = await MusicFilter.search(_yt, q);
+        return MusicFilter.clean(f.items);
+      } catch (e) {
+        debugPrint('[Mashify] music new "$q" failed: ${e.toString().split('\n').first}');
+        return <Track>[];
+      }
+    }));
+    final merged = _interleave(lists);
+    debugPrint('[Mashify] music new releases -> ${merged.length} songs');
+    return merged.length >= 3 ? merged.take(24).toList() : null;
   }
 
   void _ensureFeed() {
@@ -218,7 +294,13 @@ class _MusicScreenState extends State<MusicScreen> {
 
   void _seeAll(int i) {
     Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => MusicCategoryScreen(title: _sections[i].$1, queries: _sections[i].$2),
+      builder: (_) => MusicCategoryScreen(
+        title: _sections[i].$1,
+        queries: _sections[i].$2,
+        merge: i == 0,
+        artist: _mixedTitles.contains(_sections[i].$1) ? null : _sections[i].$1,
+        excludeArtists: (_mixedTitles.contains(_sections[i].$1) && i != 0) ? _artistNames : const [],
+      ),
     ));
   }
 
@@ -226,7 +308,7 @@ class _MusicScreenState extends State<MusicScreen> {
   Widget build(BuildContext context) {
     final c = PlayerScope.of(context);
     final tt = Theme.of(context).textTheme;
-    final rawFeed = _feed != null ? MusicFilter.clean(_feed!.items) : _feedCached;
+    final rawFeed = _cleanFeed();
 
     return Stack(
       children: [
@@ -250,7 +332,7 @@ class _MusicScreenState extends State<MusicScreen> {
             controller: _scroll,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
-              SliverToBoxAdapter(child: widget.header),
+              SliverToBoxAdapter(child: RepaintBoundary(child: widget.header)),
               SliverToBoxAdapter(
                 child: _OnFirst(
                   key: ValueKey('top$_gen'),
@@ -352,7 +434,7 @@ class _MusicScreenState extends State<MusicScreen> {
           onTap: () => c.playFrom(list, 0),
         ),
         _Chart(
-          title: 'Top songs',
+          title: 'New releases',
           tracks: list.skip(1).toList(),
           currentId: c.current?.id,
           onPlay: (idx) => c.playFrom(list, idx + 1),
@@ -365,10 +447,26 @@ class _MusicScreenState extends State<MusicScreen> {
 
 /// "Show all" for a Music section: every single song for the query, with infinite scroll.
 class MusicCategoryScreen extends StatefulWidget {
-  const MusicCategoryScreen({super.key, required this.title, required this.queries});
+  const MusicCategoryScreen({
+    super.key,
+    required this.title,
+    required this.queries,
+    this.merge = false,
+    this.artist,
+    this.excludeArtists = const [],
+  });
 
   final String title;
   final List<String> queries;
+
+  /// true: load every query and interleave them (New releases); false: use the first query that works.
+  final bool merge;
+
+  /// Keep only this artist's songs (artist sections).
+  final String? artist;
+
+  /// Drop songs by these artists (mixed sections).
+  final List<String> excludeArtists;
 
   @override
   State<MusicCategoryScreen> createState() => _MusicCategoryScreenState();
@@ -376,8 +474,10 @@ class MusicCategoryScreen extends StatefulWidget {
 
 class _MusicCategoryScreenState extends State<MusicCategoryScreen> {
   final _scroll = ScrollController();
-  SearchFeed? _feed;
+  List<SearchFeed> _feeds = const [];
   bool _loading = true, _loadingMore = false, _failed = false;
+
+  bool get _exhausted => _feeds.every((f) => f.exhausted);
 
   @override
   void initState() {
@@ -394,7 +494,30 @@ class _MusicCategoryScreenState extends State<MusicCategoryScreen> {
     super.dispose();
   }
 
-  List<Track> get _songs => _feed == null ? const [] : MusicFilter.clean(_feed!.items);
+  /// Original releases only, by the right artist, without repeats.
+  List<Track> _rules(List<Track> l) {
+    var out = _uniq(MusicFilter.clean(l));
+    final a = widget.artist;
+    if (a != null) out = out.where((t) => MusicFilter.artistMatches(t, a)).toList();
+    if (widget.excludeArtists.isNotEmpty) {
+      out = out.where((t) => !widget.excludeArtists.any((x) => MusicFilter.artistMatches(t, x))).toList();
+    }
+    return out;
+  }
+
+  List<Track> _songsCache = const [];
+  int _songsKey = -1;
+
+  List<Track> get _songs {
+    final key = _feeds.fold<int>(_feeds.length, (a, f) => a * 31 + f.items.length);
+    if (key != _songsKey) {
+      _songsKey = key;
+      _songsCache = widget.merge
+          ? _interleave([for (final f in _feeds) _rules(f.items)])
+          : (_feeds.isEmpty ? const [] : _rules(_feeds.first.items));
+    }
+    return _songsCache;
+  }
 
   Future<void> _load() async {
     final yt = PlayerScope.read(context).yt;
@@ -402,34 +525,50 @@ class _MusicCategoryScreenState extends State<MusicCategoryScreen> {
       _loading = true;
       _failed = false;
     });
-    SearchFeed? feed;
-    for (final q in widget.queries) {
-      try {
-        final f = await MusicFilter.search(yt, q, priority: true);
-        if (MusicFilter.clean(f.items).length >= 3) {
-          feed = f;
-          break;
-        }
-      } catch (_) {/* try the next query */}
+    final feeds = <SearchFeed>[];
+    if (widget.merge) {
+      await Future.wait(widget.queries.map((q) async {
+        try {
+          final f = await MusicFilter.search(yt, q, priority: true);
+          if (_rules(f.items).isNotEmpty) feeds.add(f);
+        } catch (_) {/* skip this query */}
+      }));
+    } else {
+      for (final q in widget.queries) {
+        try {
+          final f = await MusicFilter.search(yt, q, priority: true);
+          if (_rules(f.items).length >= 3) {
+            feeds.add(f);
+            break;
+          }
+        } catch (_) {/* try the next query */}
+      }
     }
     if (!mounted) return;
     setState(() {
-      _feed = feed;
-      _failed = feed == null;
+      _feeds = feeds;
+      _songsKey = -1;
+      _failed = feeds.isEmpty;
       _loading = false;
     });
     // Filtering removes compilations, so pull more pages until the list is long enough
-    for (var n = 0; n < 3 && mounted && _songs.length < 15 && !(_feed?.exhausted ?? true); n++) {
+    for (var n = 0; n < 3 && mounted && _songs.length < 15 && _feeds.isNotEmpty && !_exhausted; n++) {
       await _more();
     }
   }
 
   Future<void> _more() async {
-    final f = _feed;
-    if (f == null || _loadingMore || f.exhausted) return;
+    if (_feeds.isEmpty || _loadingMore || _exhausted) return;
     setState(() => _loadingMore = true);
-    await f.more();
+    await Future.wait([for (final f in _feeds) if (!f.exhausted) f.more()]);
     if (mounted) setState(() => _loadingMore = false);
+  }
+
+  /// For autoplay: loads the next page and returns all single songs so far.
+  Future<List<Track>> _moreSongs() async {
+    if (_feeds.isEmpty || _exhausted) return const [];
+    await Future.wait([for (final f in _feeds) if (!f.exhausted) f.more()]);
+    return _songs;
   }
 
   @override
@@ -466,7 +605,7 @@ class _MusicCategoryScreenState extends State<MusicCategoryScreen> {
                       scale: 0.92,
                       onTap: () {
                         HapticFeedback.mediumImpact();
-                        c.playFrom(items, 0);
+                        c.playFrom(items, 0, loadMore: _moreSongs);
                       },
                       child: Container(
                         width: 56,
@@ -507,10 +646,10 @@ class _MusicCategoryScreenState extends State<MusicCategoryScreen> {
                 rank: i + 1,
                 track: items[i],
                 isCurrent: c.current?.id == items[i].id,
-                onTap: () => c.playFrom(items, i),
+                onTap: () => c.playFrom(items, i, loadMore: _moreSongs),
               ),
             ),
-          if (_loadingMore || (_feed != null && !_feed!.exhausted && !_loading))
+          if (_loadingMore || (_feeds.isNotEmpty && !_exhausted && !_loading))
             const SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: 24),
@@ -544,8 +683,10 @@ class _OnFirstState extends State<_OnFirst> {
     });
   }
 
+  // Each section gets its own layer: scrolling then only moves the cached layer
+  // instead of re-painting every row, cover and shadow on every frame.
   @override
-  Widget build(BuildContext context) => widget.child;
+  Widget build(BuildContext context) => RepaintBoundary(child: widget.child);
 }
 
 /// Placeholder block shown while something loads.
@@ -592,11 +733,13 @@ class _Hero extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                RepaintBoundary(
-                  child: ImageFiltered(
-                    imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                    child: CachedNetworkImage(imageUrl: track.thumb, fit: BoxFit.cover),
-                  ),
+                // Decoding at 24px and stretching it gives a soft blur for free (a real blur filter
+                // is re-run by the GPU on every scroll frame).
+                CachedNetworkImage(
+                  imageUrl: track.thumb,
+                  fit: BoxFit.cover,
+                  memCacheWidth: 24,
+                  filterQuality: FilterQuality.medium,
                 ),
                 DecoratedBox(
                   decoration: BoxDecoration(
@@ -631,7 +774,7 @@ class _Hero extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('FEATURED RELEASE',
+                            Text('NEW RELEASE',
                                 style: tt.labelSmall?.copyWith(
                                     letterSpacing: 1.4, fontWeight: FontWeight.w800, color: Colors.white70)),
                             const SizedBox(height: 4),
@@ -833,6 +976,8 @@ class _Shelf extends StatelessWidget {
                   itemBuilder: (context, i) {
                     final t = list[i];
                     final cur = currentId == t.id;
+                    // on screen (or about to be): resolve its stream link in the background
+                    PlayerScope.read(context).yt.prefetchLater([t.id]);
                     return Listener(
                       onPointerDown: (_) => PlayerScope.read(context).yt.prefetch(t.id),
                       child: Pressable(

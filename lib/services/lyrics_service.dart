@@ -110,7 +110,7 @@ class LyricsService {
     // First an exact match (/api/get): song + artist + duration (±2s). If it matches, it is the most accurate,
     // since Spotify/YT Music also provide timing for "this exact recording".
     if (dur != null && artist.isNotEmpty) {
-      for (final name in {songOnly, title}) {
+      for (final name in {title, songOnly}) {
         if (name.trim().isEmpty) continue;
         final g = await _get({'track_name': name, 'artist_name': artist, 'duration': '$dur'});
         final d = (g?['duration'] as num?)?.toInt();
@@ -162,12 +162,13 @@ class LyricsService {
     final before = all.length;
     all = [
       for (final r in all)
-        if (_nameMatches('${r['trackName'] ?? ''}', segs) ||
-            (artistNorm.length >= 3 &&
-                _norm('${r['artistName'] ?? ''}').contains(artistNorm) &&
-                dur != null &&
-                r['duration'] != null &&
-                ((r['duration'] as num).toInt() - dur).abs() <= 3))
+        if (!_variantMismatch('${r['trackName'] ?? ''}', rawTitle) &&
+            (_nameMatches('${r['trackName'] ?? ''}', segs) ||
+                (artistNorm.length >= 3 &&
+                    _norm('${r['artistName'] ?? ''}').contains(artistNorm) &&
+                    dur != null &&
+                    r['duration'] != null &&
+                    ((r['duration'] as num).toInt() - dur).abs() <= 3)))
           r,
     ];
     debugPrint('[Mashify] lyrics name filter: $before -> ${all.length}');
@@ -256,27 +257,61 @@ class LyricsService {
 
   static String _norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
 
-  static Set<String> _tokens(String s) => s
-      .toLowerCase()
-      .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
-      .where((e) => e.isNotEmpty)
-      .toSet();
+  static final _variantRe = RegExp(
+      r'lo-?fi|remix|reprise|slowed|reverb|sped ?up|instrumental|karaoke|cover|acoustic|unplugged|mashup|8d|bass boosted|\blive\b',
+      caseSensitive: false);
 
-  /// True if a LRCLIB track name looks like the same song as one of the title parts.
+  /// True if the candidate is a different version (lofi, remix, acoustic...) than the video:
+  /// such versions have different timing even when the name and duration look close.
+  static bool _variantMismatch(String candidate, String videoTitle) {
+    final want = _variantRe.allMatches(videoTitle).map((m) => m.group(0)!.toLowerCase().replaceAll('-', '')).toSet();
+    for (final m in _variantRe.allMatches(candidate)) {
+      if (!want.contains(m.group(0)!.toLowerCase().replaceAll('-', ''))) return true;
+    }
+    return false;
+  }
+
+  /// A fragment like "New Version" / "Female Version" says nothing about which song it is.
+  static bool _isGeneric(String x) {
+    final w = x.toLowerCase().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    return w.length <= 3 && w.contains('version');
+  }
+
+  /// 1.0 = identical, based on edit distance (order matters, unlike a word-overlap score).
+  static double _similarity(String a, String b) {
+    if (a == b) return 1;
+    final n = a.length, m = b.length;
+    var prev = List<int>.generate(m + 1, (j) => j);
+    for (var i = 1; i <= n; i++) {
+      final cur = List<int>.filled(m + 1, 0)..[0] = i;
+      for (var j = 1; j <= m; j++) {
+        final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+        cur[j] = [prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost].reduce((x, y) => x < y ? x : y);
+      }
+      prev = cur;
+    }
+    return 1 - prev[m] / (n > m ? n : m);
+  }
+
+  /// True if a LRCLIB track name is the same song as one of the title parts.
+  /// The candidate must equal a title part (after dropping brackets, "feat." and filler words),
+  /// so "California Dreaming" does not match "Dreaming" and "Ami Ek Jajabar" does not match "Ek Ami".
   static bool _nameMatches(String candidate, Set<String> segs) {
-    final cn = _norm(candidate);
-    if (cn.length < 2) return false;
-    final ct = _tokens(candidate);
-    for (final seg in segs) {
-      final sn = _norm(seg);
-      if (sn.isEmpty) continue;
-      if (cn == sn) return true;
-      if (sn.length >= 4 && cn.contains(sn)) return true;
-      if (cn.length >= 4 && sn.contains(cn) && seg.trim().split(RegExp(r'\s+')).length <= 4) return true;
-      final st = _tokens(seg);
-      final inter = ct.intersection(st).length;
-      final union = ct.union(st).length;
-      if (union > 0 && inter / union >= 0.6) return true;
+    final c = _clean(candidate.replaceAll('&quot;', '"'));
+    final parts = <String>{
+      c,
+      for (final x in c.split(RegExp(r'\s[-–]\s|\|'))) x.trim(),
+    }..removeWhere((e) => e.isEmpty);
+    final segNorms = {for (final x in segs) if (!_isGeneric(x)) _norm(x)}..remove('');
+    for (final part in parts) {
+      if (_isGeneric(part)) continue;
+      final pn = _norm(part);
+      if (pn.length < 2) continue;
+      if (segNorms.contains(pn)) return true;
+      // a longer title that contains the whole candidate name ("Arijit Singh Tum Hi Ho" -> "Tum Hi Ho")
+      if (pn.length >= 6 && segNorms.any((sn) => sn.contains(pn))) return true;
+      // spelling variants only ("Kaar Jonne" / "Kar Jonne"): almost the same letters in the same order
+      if (pn.length >= 5 && segNorms.any((sn) => sn.length >= 5 && _similarity(pn, sn) >= 0.86)) return true;
     }
     return false;
   }
