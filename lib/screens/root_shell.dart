@@ -5,6 +5,7 @@ import 'package:liquid_glass_renderer/liquid_glass_renderer.dart';
 import '../services/player_controller.dart';
 import '../widgets/glass.dart';
 import '../widgets/mini_player.dart';
+import '../widgets/offline_banner.dart';
 import '../widgets/update_sheet.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
@@ -62,6 +63,7 @@ class _RootShellState extends State<RootShell> {
               ],
             ),
           ),
+          const OfflineBanner(),
           if (!keyboardOpen)
             Positioned(
               left: 0,

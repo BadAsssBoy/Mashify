@@ -8,7 +8,12 @@ import 'package:flutter/services.dart';
 
 import '../models/track.dart';
 import '../services/library_controller.dart';
+import '../services/abr.dart';
+import '../services/audio_cache.dart';
+import '../services/for_you.dart';
+import '../services/home_store.dart';
 import '../services/player_controller.dart';
+import '../services/power_policy.dart';
 import '../services/yt_service.dart';
 import '../widgets/common.dart';
 import '../widgets/section_row.dart';
@@ -81,6 +86,27 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
       if (c != null && c.isNotEmpty) _data[i] = c;
     }
     _feedCached = cache[_feedKey] ?? const [];
+    // Load every Home section right away (not only the visible ones), like Spotify / YouTube Music
+    unawaited(NetSpeed.load()); // last session's speed estimate, so quality is right from the first song
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await PowerPolicy.refresh();
+      if (!mounted) return;
+      // Battery Saver / low battery: only the first sections now, the rest as they scroll into view
+      final n = PowerPolicy.bulkOk ? _sections.length : 3;
+      for (var i = 0; i < n; i++) {
+        _ensure(i);
+      }
+    });
+    // Old saved songs above the size limit (and half-finished downloads) are cleaned up a bit later
+    Future<void>.delayed(const Duration(seconds: 30), AudioCache.trim);
+    // Warm up the whole Music tab in the background so it opens instantly
+    Future<void>.delayed(const Duration(milliseconds: 1500), () {
+      if (mounted) MusicPreload.start(PlayerScope.read(context).yt, LibraryScope.read(context));
+    });
+    // Personalized rows (from what you play and like), a bit later so the main sections come first
+    Future<void>.delayed(const Duration(seconds: 4), () {
+      if (mounted) ForYou.I.refresh(PlayerScope.read(context).yt, LibraryScope.read(context));
+    });
   }
 
   @override
@@ -115,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     _gen++;
     _forceGen = _gen;
     _feedGen++;
+    ForYou.I.refresh(_yt, LibraryScope.read(context), force: true);
     setState(() {
       _requested.clear();
       _feedRequested = false;
@@ -126,41 +153,20 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     await Future<void>.delayed(const Duration(milliseconds: 700));
   }
 
-  /// Song-length videos first (no mixes/live); if too few, show everything.
-  Future<List<Track>> _fetch(String query) async {
-    final f = await _yt.feed(query);
-    final all = f.items;
-    debugPrint('[Mashify] fetch "$query" -> ${all.length}');
-    final short = all.where((t) => (t.duration?.inMinutes ?? 0) <= 15).toList();
-    return (short.length >= 4 ? short : all).take(15).toList();
-  }
-
   Future<void> _loadSection(int i, int gen) async {
-    List<Track>? result;
     final lib = LibraryScope.read(context);
+    final yt = _yt;
     final data = _data;
     final failed = _failed;
     final used = _usedQuery;
     final key = _key(i);
     final age = lib.homeAge(key);
     if (_forceGen != gen && data[i] != null && age != null && age < _ttl) return; // cache is fresh, no network needed
-    for (final q in _sections[i].$2.take(2)) {
-      if (_yt.searchBlocked) break;
-      try {
-        final r = await _fetch(q);
-        if (r.length >= 3) {
-          result = r;
-          used[i] = q;
-          break;
-        }
-        debugPrint('[Mashify] section "$key" "$q": only ${r.length} results');
-      } catch (e) {
-        debugPrint('[Mashify] section "$key" "$q" failed: ${e.toString().split('\n').first}');
-      }
-    }
+    // The store joins a request already running for this section and saves the result itself
+    final r = await HomeStore.I.section(key, _sections[i].$2, yt, lib, force: _forceGen == gen);
     if (!mounted || gen != _gen) return;
-    final ok = result;
-    if (ok != null) LibraryScope.read(context).saveHome(key, ok);
+    final ok = r?.tracks;
+    if (r != null && r.query.isNotEmpty) used[i] = r.query;
     // Pre-resolve stream links for the first 2 songs of the top sections so playback starts instantly on tap
     if (ok != null && !_yt.searchBlocked) {
       _yt.prefetchLater(ok.take(3).map((t) => t.id));
@@ -360,6 +366,27 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                       onSeeAll: () => _open(CollectionKind.recents),
                     )),
                   ),
+
+                // ---------- Made for you ----------
+                SliverToBoxAdapter(
+                  child: ListenableBuilder(
+                    listenable: ForYou.I,
+                    builder: (context, _) {
+                      final again = lib.listenAgain();
+                      Widget row(String title, List<Track> list) => RepaintBoundary(
+                            child: SectionRow(
+                              title: title,
+                              videos: list,
+                              onPlay: (idx) => c.playFrom(list, idx),
+                            ),
+                          );
+                      return Column(children: [
+                        if (again.length >= 4) row('Listen again', again),
+                        for (final s in ForYou.I.sections) row(s.title, s.tracks),
+                      ]);
+                    },
+                  ),
+                ),
 
                 // ---------- Carousels ----------
                 for (var i = 0; i < _sections.length; i++)

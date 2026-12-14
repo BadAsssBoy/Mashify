@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/track.dart';
 import '../services/lyrics_service.dart';
+import '../services/net_state.dart';
 import 'track_menu.dart' show toast;
 
 /// Live (synced) lyrics: the line highlights as the song plays, and tapping jumps to that spot.
@@ -28,10 +31,13 @@ class _LyricsViewState extends State<LyricsView> {
   int _load = 0;
   int _shiftMs = 0; // per-song sync adjustment
   late Stream<Duration> _pos;
+  Timer? _retry;
+  int _autoTries = 0;
 
   @override
   void initState() {
     super.initState();
+    NetState.info.addListener(_onNet);
     _pos = widget.player.createPositionStream(
         minPeriod: const Duration(milliseconds: 60), maxPeriod: const Duration(milliseconds: 120));
     _fetch();
@@ -40,7 +46,25 @@ class _LyricsViewState extends State<LyricsView> {
   @override
   void didUpdateWidget(LyricsView old) {
     super.didUpdateWidget(old);
-    if (old.track.id != widget.track.id) _fetch();
+    if (old.track.id != widget.track.id) {
+      _autoTries = 0;
+      _fetch();
+    }
+  }
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    NetState.info.removeListener(_onNet);
+    super.dispose();
+  }
+
+  /// The connection came back: try the lyrics again right away.
+  void _onNet() {
+    if (NetState.online && _status == _Status.error) {
+      _autoTries = 0;
+      _fetch();
+    }
   }
 
   Future<void> _fetch() async {
@@ -63,6 +87,14 @@ class _LyricsViewState extends State<LyricsView> {
     } catch (_) {
       if (!mounted || id != _load) return;
       setState(() => _status = _Status.error);
+      // Try again by itself a few times (4s, 8s, 12s) before leaving the Retry button
+      _retry?.cancel();
+      if (_autoTries < 3) {
+        _autoTries++;
+        _retry = Timer(Duration(seconds: 4 * _autoTries), () {
+          if (mounted && id == _load && _status == _Status.error) _fetch();
+        });
+      }
     }
   }
 
@@ -129,7 +161,10 @@ class _LyricsViewState extends State<LyricsView> {
       case _Status.notFound:
         return message(Icons.lyrics_outlined, 'No lyrics found for this song');
       case _Status.error:
-        return message(Icons.wifi_off_rounded, 'Couldn\'t load lyrics', retry: _fetch);
+        return message(Icons.wifi_off_rounded, 'Couldn\'t load lyrics', retry: () {
+          _autoTries = 0;
+          _fetch();
+        });
       case _Status.ready:
         break;
     }

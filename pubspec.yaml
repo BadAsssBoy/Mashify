@@ -17,6 +17,9 @@ dependencies:
   just_audio: ^0.9.42              # audio playback
   audio_service: ^0.18.15          # background play + lock screen / notification
   liquid_glass_renderer: ^1.0.0-dev.3
+  path_provider: ^2.1.6
+  cronet_http: ^1.10.3
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:

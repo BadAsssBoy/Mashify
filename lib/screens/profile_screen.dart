@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../widgets/glass.dart';
 
 import '../services/update_service.dart';
+import '../widgets/playback_settings.dart';
 import '../widgets/track_menu.dart' show toast;
 import '../widgets/update_sheet.dart';
 
@@ -46,6 +47,16 @@ class ProfileScreen extends StatelessWidget {
                 const _Header(),
                 const SizedBox(height: 36),
                 const _Reveal(delay: 200, child: _UpdateCard()),
+                const SizedBox(height: 12),
+                _Reveal(
+                  delay: 240,
+                  child: _MenuCard(
+                    icon: Icons.tune_rounded,
+                    title: 'Playback',
+                    subtitle: 'Audio quality on Wi-Fi and mobile data',
+                    onTap: () => showPlaybackSettings(context),
+                  ),
+                ),
                 const SizedBox(height: 12),
                 _Reveal(
                   delay: 280,

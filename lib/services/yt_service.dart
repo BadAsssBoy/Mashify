@@ -8,6 +8,9 @@ import 'package:just_audio/just_audio.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../models/track.dart';
+import 'abr.dart';
+import 'audio_cache.dart';
+import 'power_policy.dart';
 
 /// Search and audio-stream extraction from YouTube.
 class YtService {
@@ -243,6 +246,8 @@ class YtService {
     // right after a tap the UI rebuilds and would re-queue every visible card; stay quiet so the
     // tapped song and the next one in the queue resolve at full speed
     if (DateTime.now().isBefore(_pfPausedUntil)) return;
+    // Battery Saver / nearly empty battery: only resolve what the user actually taps
+    if (PowerPolicy.lowPower) return;
     for (final id in ids) {
       final c = _npCache[id];
       final fresh = c != null && DateTime.now().difference(c.at) < const Duration(minutes: 90);
@@ -263,11 +268,23 @@ class YtService {
     while (_pfActive < 1 && _pfQueue.isNotEmpty) {
       final id = _pfQueue.removeAt(0);
       _pfActive++;
-      newPipeStreams(id).then<void>((_) {}, onError: (_) {}).whenComplete(() {
+      newPipeStreams(id).then<void>((s) => _headOf(id, s), onError: (_) {}).whenComplete(() {
         _pfActive--;
         _pfPump();
       });
     }
+  }
+
+  /// After a link is ready: also download the first bytes, so the song starts without waiting.
+  Future<void> _headOf(String id, List<NpStream> streams) async {
+    if (streams.isEmpty || PowerPolicy.lowPower) return;
+    await AudioCache.prefetchHead(id, Abr.order(streams).first);
+  }
+
+  /// Link + first bytes of the next song in the queue (Android).
+  void prefetchWithHead(String id) {
+    if (!Platform.isAndroid) return;
+    newPipeStreams(id).then<void>((s) => _headOf(id, s), onError: (_) {});
   }
 
   /// Resolves the next song's link in advance (Android).

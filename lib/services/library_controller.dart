@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,11 +23,21 @@ class Playlist {
   Map<String, dynamic> toJson() => {'id': id, 'name': name, 'tracks': [for (final t in tracks) t.toJson()]};
 }
 
+/// How often a song was played and when last, for personalized mixes.
+class PlayStat {
+  PlayStat(this.track, this.plays, this.last);
+
+  final Track track;
+  int plays;
+  int last; // millisecondsSinceEpoch
+}
+
 /// Liked songs, playlists and recently played: saved on the phone.
 class LibraryController extends ChangeNotifier {
   LibraryController._(this._prefs);
 
   static const _key = 'mashify_library_v1';
+  static const _statsKey = 'mashify_stats_v1';
   static const _homeKey = 'mashify_home_v1';
   static const _homeTsKey = 'mashify_home_ts_v1';
   static const _maxSearches = 20;
@@ -37,6 +48,8 @@ class LibraryController extends ChangeNotifier {
   final List<Track> recents = [];
   final List<Playlist> playlists = [];
   final List<String> searches = [];
+  final Map<String, PlayStat> _stats = {};
+  List<Track>? _againMemo;
 
   /// Last song list of the Home sections, so it shows immediately when the app opens.
   final Map<String, List<Track>> homeCache = {};
@@ -68,6 +81,25 @@ class LibraryController extends ChangeNotifier {
       }
     } catch (e) {
       debugPrint('[Mashify] library parse failed: $e');
+    }
+    try {
+      final raw = prefs?.getString(_statsKey);
+      if (raw != null) {
+        for (final e in (jsonDecode(raw) as List)) {
+          final m = Map<String, dynamic>.from(e as Map);
+          final t = Track.fromJson(Map<String, dynamic>.from(m['t'] as Map));
+          c._stats[t.id] = PlayStat(t, (m['n'] as num).toInt(), (m['l'] as num).toInt());
+        }
+      }
+      if (c._stats.isEmpty && c.recents.isNotEmpty) {
+        // first run with this feature: start from what was played before
+        final now = DateTime.now().millisecondsSinceEpoch;
+        for (var i = 0; i < c.recents.length; i++) {
+          c._stats[c.recents[i].id] = PlayStat(c.recents[i], 1, now - i * 3600000);
+        }
+      }
+    } catch (e) {
+      debugPrint('[Mashify] stats parse failed: $e');
     }
     try {
       final raw = prefs?.getString(_homeKey);
@@ -170,7 +202,65 @@ class LibraryController extends ChangeNotifier {
     recents.removeWhere((x) => x.id == t.id);
     recents.insert(0, t);
     if (recents.length > _maxRecents) recents.removeRange(_maxRecents, recents.length);
+    _bump(t);
     _save();
+  }
+
+  // ---------- Listening stats (personalized mixes) ----------
+  /// A play counts less as it gets older (halves every 3 weeks).
+  double _score(PlayStat s) {
+    final days = (DateTime.now().millisecondsSinceEpoch - s.last) / 86400000.0;
+    return s.plays * math.pow(0.5, days / 21).toDouble();
+  }
+
+  void _bump(Track t) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final s = _stats[t.id];
+    if (s == null) {
+      _stats[t.id] = PlayStat(t, 1, now);
+    } else {
+      s.plays++;
+      s.last = now;
+    }
+    if (_stats.length > 250) {
+      final l = _stats.values.toList()..sort((a, b) => _score(a).compareTo(_score(b)));
+      for (final x in l.take(_stats.length - 200)) {
+        _stats.remove(x.track.id);
+      }
+    }
+    _againMemo = null;
+    try {
+      _prefs?.setString(
+        _statsKey,
+        jsonEncode([for (final s in _stats.values) {'t': s.track.toJson(), 'n': s.plays, 'l': s.last}]),
+      );
+    } catch (e) {
+      debugPrint('[Mashify] stats save failed: $e');
+    }
+  }
+
+  /// Songs you keep coming back to (played more than once), best first.
+  List<Track> listenAgain({int n = 20}) {
+    return _againMemo ??= () {
+      final l = _stats.values.where((s) => s.plays >= 2).toList()
+        ..sort((a, b) => _score(b).compareTo(_score(a)));
+      return [for (final s in l.take(n)) s.track];
+    }();
+  }
+
+  /// Artists you listen to most (played or liked at least twice in total), best first.
+  List<String> topArtists({int n = 3}) {
+    final m = <String, double>{};
+    for (final s in _stats.values) {
+      final a = s.track.cleanArtist;
+      if (a.isNotEmpty) m[a] = (m[a] ?? 0.0) + _score(s);
+    }
+    for (final t in liked) {
+      final a = t.cleanArtist;
+      if (a.isNotEmpty) m[a] = (m[a] ?? 0.0) + 1.0;
+    }
+    final l = m.entries.where((e) => e.value >= 2.0).toList()..sort((a, b) => b.value.compareTo(a.value));
+    return [for (final e in l.take(n)) e.key];
   }
 
   void clearRecents() {

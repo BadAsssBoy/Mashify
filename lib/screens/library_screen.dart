@@ -3,6 +3,7 @@ import '../widgets/glass.dart';
 
 import '../core/utils.dart';
 import '../models/track.dart';
+import '../services/downloads.dart';
 import '../services/library_controller.dart';
 import '../widgets/common.dart';
 import '../widgets/track_menu.dart';
@@ -74,6 +75,23 @@ class LibraryScreen extends StatelessWidget {
               subtitle: plural(lib.recents.length, 'song'),
               onTap: () => _open(context, CollectionKind.recents),
             ),
+            if (Downloads.I.supported)
+              ListenableBuilder(
+                listenable: Downloads.I,
+                builder: (context, _) {
+                  final d = Downloads.I;
+                  final busy = d.queuedCount > 0;
+                  return _Row(
+                    cover: const _IconCover(
+                        icon: Icons.download_done_rounded, colors: [Color(0xFF1E8E5A), Color(0xFF14274E)]),
+                    title: 'Downloads',
+                    subtitle: busy
+                        ? (d.waiting ?? 'Downloading ${plural(d.queuedCount, 'song')}…')
+                        : (d.count == 0 ? 'Play without internet' : '${plural(d.count, 'song')} · ${Downloads.fmt(d.totalBytes)}'),
+                    onTap: () => _open(context, CollectionKind.downloads),
+                  );
+                },
+              ),
             if (lib.playlists.isEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 32, 24, 0),

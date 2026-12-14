@@ -10,6 +10,7 @@ import '../core/utils.dart';
 import '../models/track.dart';
 import '../services/library_controller.dart';
 import '../services/player_controller.dart';
+import '../services/power_policy.dart';
 import '../services/yt_service.dart';
 import '../widgets/common.dart';
 import '../widgets/mini_player.dart';
@@ -23,6 +24,142 @@ String _songKey(Track t) => '${MusicFilter.norm(t.cleanTitle)}|${MusicFilter.nor
 List<Track> _uniq(List<Track> l) {
   final seen = <String>{};
   return [for (final t in l) if (seen.add(_songKey(t))) t];
+}
+
+/// Starts the warm-up of the whole Music tab once per app launch.
+class MusicPreload {
+  static void start(YtService yt, LibraryController lib) => MusicStore.I.loadAll(yt, lib);
+}
+
+/// App-level data layer for the Music tab (Spotify / YouTube Music style): loading lives here, not in
+/// the screen, so it keeps going when the tab is closed, never runs twice for the same section,
+/// and the screen only reads the cache and listens for changes.
+class MusicStore extends ChangeNotifier {
+  MusicStore._();
+  static final MusicStore I = MusicStore._();
+
+  final Map<int, Future<List<Track>?>> _inflight = {};
+
+  /// Song key -> section index, for the mixed sections, so one song shows in only one of them.
+  final Map<String, int> _claimed = {};
+  bool _claimsReady = false;
+  Future<void>? _all;
+
+  void _initClaims(LibraryController lib) {
+    if (_claimsReady) return;
+    _claimsReady = true;
+    for (var i = 1; i < _MusicScreenState._sections.length; i++) {
+      if (!_MusicScreenState._mixedTitles.contains(_MusicScreenState._sections[i].$1)) continue;
+      final c = lib.homeCache[_MusicScreenState._key(i)];
+      if (c != null) {
+        for (final t in c) {
+          _claimed[_songKey(t)] = i;
+        }
+      }
+    }
+  }
+
+  /// Loads every section in the background, 3 at a time: the top ones first (so the tab is ready
+  /// when it is opened), the rest right after. Fresh cache entries are skipped.
+  Future<void> loadAll(YtService yt, LibraryController lib) {
+    return _all ??= () async {
+      // Battery Saver or low battery: only the first screen is loaded ahead, the rest when scrolled to
+      await PowerPolicy.refresh();
+      final n = PowerPolicy.bulkOk ? _MusicScreenState._sections.length : 4;
+      var next = 0;
+      Future<void> worker() async {
+        while (next < n) {
+          final i = next++;
+          try {
+            await load(i, yt, lib);
+          } catch (_) {/* one failed section must not stop the others */}
+        }
+      }
+
+      await Future.wait([for (var w = 0; w < 3; w++) worker()]);
+      debugPrint('[Mashify] music preload done ($n sections)');
+    }();
+  }
+
+  /// Loads one section, or joins the load that is already running. Returns the songs, or null.
+  Future<List<Track>?> load(int i, YtService yt, LibraryController lib, {bool force = false}) {
+    _initClaims(lib);
+    final key = _MusicScreenState._key(i);
+    final have = lib.homeCache[key];
+    final age = lib.homeAge(key);
+    final ttl = i == 0 ? _MusicScreenState._newTtl : _MusicScreenState._ttl;
+    if (!force && have != null && have.isNotEmpty && age != null && age < ttl) return Future.value(have);
+    return _inflight[i] ??= _run(i, yt, lib).whenComplete(() => _inflight.remove(i));
+  }
+
+  Future<List<Track>?> _run(int i, YtService yt, LibraryController lib) async {
+    final key = _MusicScreenState._key(i);
+    final title = _MusicScreenState._sections[i].$1;
+    List<Track>? out;
+    if (i == 0) {
+      out = await _runNew(yt, lib, key);
+    } else {
+      for (final q in _MusicScreenState._sections[i].$2.take(2)) {
+        if (yt.searchBlocked) break;
+        try {
+          // the first sections are on screen at launch: skip the background search queue
+          final f = await MusicFilter.search(yt, q, priority: i <= 3);
+          final songs = _MusicScreenState._filterFor(i, MusicFilter.clean(f.items), _claimed);
+          debugPrint('[Mashify] music "$q" -> ${f.items.length} raw, ${songs.length} songs: '
+              '${f.items.take(3).map((t) => '${t.cleanTitle} (${t.author})').join(' | ')}');
+          if (songs.length >= 3) {
+            out = songs.take(15).toList();
+            break;
+          }
+        } catch (e) {
+          debugPrint('[Mashify] music "$q" failed: ${e.toString().split('\n').first}');
+        }
+      }
+    }
+    if (out != null) {
+      if (_MusicScreenState._mixedTitles.contains(title) && i != 0) {
+        for (final t in out) {
+          _claimed[_songKey(t)] = i;
+        }
+      }
+      lib.saveHome(key, out);
+      if (!yt.searchBlocked) {
+        // start resolving so playback begins right away (the featured section gets more)
+        yt.prefetchLater(out.take(i == 0 ? 6 : 3).map((t) => t.id));
+      }
+      notifyListeners();
+      return out;
+    }
+    final old = lib.homeCache[key];
+    return (old != null && old.isNotEmpty) ? old : null;
+  }
+
+  /// New releases: runs every query at once, saves the list as soon as the first one answers,
+  /// then re-merges (interleaved) as the others arrive so all languages end up at the top.
+  Future<List<Track>?> _runNew(YtService yt, LibraryController lib, String key) async {
+    if (yt.searchBlocked) return null;
+    final qs = _MusicScreenState._newQueries;
+    final lists = List<List<Track>>.filled(qs.length, const <Track>[]);
+    await Future.wait([
+      for (var k = 0; k < qs.length; k++)
+        () async {
+          try {
+            final f = await MusicFilter.search(yt, qs[k], priority: true);
+            lists[k] = MusicFilter.clean(f.items);
+          } catch (e) {
+            debugPrint('[Mashify] music new "${qs[k]}" failed: ${e.toString().split('\n').first}');
+          }
+          final part = _interleave(lists);
+          if (part.length >= 3) {
+            lib.saveHome(key, part.take(24).toList());
+            notifyListeners();
+          }
+        }(),
+    ]);
+    final merged = _interleave(lists);
+    debugPrint('[Mashify] music new releases -> ${merged.length} songs');
+    return merged.length >= 3 ? merged.take(24).toList() : null;
+  }
 }
 
 /// Round-robin merge of several lists, dropping repeated songs.
@@ -86,11 +223,8 @@ class _MusicScreenState extends State<MusicScreen> {
   /// Every single-artist section title; mixed sections (except New releases) never contain these artists.
   static final _artistNames = [for (final s in _sections) if (!_mixedTitles.contains(s.$1)) s.$1];
 
-  /// Song key -> section index, for the mixed sections, so one song shows in only one of them.
-  final Map<String, int> _claimed = {};
-
-  /// Applies the section's rules: original releases only, the right artist, no repeats, no overlap.
-  List<Track> _rules(int i, List<Track> songs) {
+  /// Applies a section's rules: original releases only, the right artist, no repeats, no overlap.
+  static List<Track> _filterFor(int i, List<Track> songs, Map<String, int> claimed) {
     final title = _sections[i].$1;
     var out = _uniq(songs);
     if (!_mixedTitles.contains(title)) {
@@ -99,11 +233,12 @@ class _MusicScreenState extends State<MusicScreen> {
       out = out
           .where((t) =>
               !_artistNames.any((a) => MusicFilter.artistMatches(t, a)) &&
-              (_claimed[_songKey(t)] ?? i) == i)
+              (claimed[_songKey(t)] ?? i) == i)
           .toList();
     }
     return out;
   }
+
   static const _feedQuery = 'new songs';
   static const _ttl = Duration(hours: 8);
   /// New releases go stale faster than artist catalogs.
@@ -131,20 +266,31 @@ class _MusicScreenState extends State<MusicScreen> {
     final cache = LibraryScope.read(context).homeCache;
     for (var i = 0; i < _sections.length; i++) {
       final c = cache[_key(i)];
-      if (c != null && c.isNotEmpty) {
-        _data[i] = c;
-        if (_mixedTitles.contains(_sections[i].$1) && i != 0) {
-          for (final t in c) {
-            _claimed[_songKey(t)] = i;
-          }
-        }
-      }
+      if (c != null && c.isNotEmpty) _data[i] = c;
     }
     _feedCached = cache[_feedKey] ?? const [];
+    MusicStore.I.addListener(_syncFromStore);
+  }
+
+  /// The store saved new lists: show them.
+  void _syncFromStore() {
+    if (!mounted) return;
+    final cache = LibraryScope.read(context).homeCache;
+    var changed = false;
+    for (var i = 0; i < _sections.length; i++) {
+      final c = cache[_key(i)];
+      if (c != null && c.isNotEmpty && !identical(_data[i], c)) {
+        _data[i] = c;
+        _failed.remove(i);
+        changed = true;
+      }
+    }
+    if (changed) setState(() {});
   }
 
   @override
   void dispose() {
+    MusicStore.I.removeListener(_syncFromStore);
     _scroll.dispose();
     super.dispose();
   }
@@ -171,68 +317,22 @@ class _MusicScreenState extends State<MusicScreen> {
 
   Future<void> _load(int i, int gen) async {
     final lib = LibraryScope.read(context);
-    final key = _key(i);
-    final age = lib.homeAge(key);
-    if (_forceGen != gen && _data[i] != null && age != null && age < (i == 0 ? _newTtl : _ttl)) return;
-    List<Track>? result;
-    if (i == 0) {
-      result = await _loadNew();
-    } else {
-      for (final q in _sections[i].$2.take(2)) {
-        if (_yt.searchBlocked) break;
-        try {
-          final f = await MusicFilter.search(_yt, q);
-          final songs = _rules(i, MusicFilter.clean(f.items));
-          debugPrint('[Mashify] music "$q" -> ${f.items.length} raw, ${songs.length} songs: '
-              '${f.items.take(3).map((t) => '${t.cleanTitle} (${t.author})').join(' | ')}');
-          if (songs.length >= 3) {
-            result = songs.take(15).toList();
-            break;
-          }
-        } catch (e) {
-          debugPrint('[Mashify] music "$q" failed: ${e.toString().split('\n').first}');
-        }
-      }
-    }
+    final res = await MusicStore.I.load(i, _yt, lib, force: _forceGen == gen);
     if (!mounted || gen != _gen) return;
-    final ok = result;
-    if (ok != null) {
-      if (_mixedTitles.contains(_sections[i].$1) && i != 0) {
-        for (final t in ok) {
-          _claimed[_songKey(t)] = i;
-        }
-      }
-      lib.saveHome(key, ok);
-      if (!_yt.searchBlocked) {
-        // start resolving so playback begins right away (the featured section gets more)
-        _yt.prefetchLater(ok.take(i == 0 ? 6 : 3).map((t) => t.id));
+    if (res != null) {
+      // download the first covers now so they are already there when the cards draw
+      for (final t in res.take(i == 0 ? 6 : 4)) {
+        precacheImage(CachedNetworkImageProvider(t.thumb), context, onError: (_, __) {});
       }
     }
     setState(() {
-      if (ok == null) {
+      if (res == null) {
         if (_data[i] == null) _failed.add(i);
       } else {
         _failed.remove(i);
-        _data[i] = ok;
+        _data[i] = res;
       }
     });
-  }
-
-  /// New releases: runs every query, then interleaves the results so all languages show up at the top.
-  Future<List<Track>?> _loadNew() async {
-    if (_yt.searchBlocked) return null;
-    final lists = await Future.wait(_newQueries.map((q) async {
-      try {
-        final f = await MusicFilter.search(_yt, q);
-        return MusicFilter.clean(f.items);
-      } catch (e) {
-        debugPrint('[Mashify] music new "$q" failed: ${e.toString().split('\n').first}');
-        return <Track>[];
-      }
-    }));
-    final merged = _interleave(lists);
-    debugPrint('[Mashify] music new releases -> ${merged.length} songs');
-    return merged.length >= 3 ? merged.take(24).toList() : null;
   }
 
   void _ensureFeed() {
@@ -420,7 +520,24 @@ class _MusicScreenState extends State<MusicScreen> {
   }
 
   Widget _top(PlayerController c) {
-    if (_failed.contains(0)) return const SizedBox.shrink();
+    if (_failed.contains(0)) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 60, 20, 20),
+        child: Center(
+          child: TextButton.icon(
+            onPressed: () {
+              setState(() {
+                _failed.remove(0);
+                _requested.remove(0);
+              });
+              _ensure(0);
+            },
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('Couldn\'t load. Tap to retry'),
+          ),
+        ),
+      );
+    }
     final list = _data[0];
     if (list == null || list.isEmpty) {
       return const Padding(padding: EdgeInsets.fromLTRB(16, 18, 16, 0), child: _Shimmer(height: 320, radius: 26));

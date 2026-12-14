@@ -46,6 +46,14 @@ class LyricsService {
     return _inflight[t.id] ??= _fetch(t).whenComplete(() => _inflight.remove(t.id));
   }
 
+  /// Fetches ahead of time. After a network error it tries once more a bit later.
+  static void warm(Track t, {int tries = 2}) {
+    fetch(t).then<void>((_) {}, onError: (Object _) {
+      if (tries <= 1) return;
+      Future<void>.delayed(const Duration(seconds: 8), () => warm(t, tries: tries - 1));
+    });
+  }
+
   static Future<Lyrics?> _fetch(Track t) async {
     Lyrics? result;
     // Captions are fetched together with LRCLIB, so there's no waiting in sequence

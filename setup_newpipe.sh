@@ -41,7 +41,10 @@ fi
 if ! grep -q REQUEST_IGNORE_BATTERY_OPTIMIZATIONS "$M"; then
   perl -0pi -e 's#(<application)#<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>\n    $1#' "$M"
 fi
-echo "✅ AndroidManifest (update installer + battery)"
+if ! grep -q ACCESS_NETWORK_STATE "$M"; then
+  perl -0pi -e 's#(<application)#<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    $1#' "$M"
+fi
+echo "✅ AndroidManifest (update installer + battery + network state)"
 
 # ---------- Gradle ----------
 MARK="// ---- Sur: NewPipe Extractor ----"

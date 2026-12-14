@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'power_policy.dart';
+
 /// Official artist photos from the YouTube Music "Artists" search (Android, via NewPipe).
 /// Found photos are saved on the device, so each artist is looked up only once.
 /// Without a photo (iOS, or no match) the UI shows initials.
@@ -42,6 +44,8 @@ class ArtistImages {
   /// before the Search tab is opened. Already known artists are skipped.
   static Future<void> warm(List<String> names) async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
+    await PowerPolicy.refresh();
+    if (!PowerPolicy.bulkOk) return;
     await _load();
     final todo = [for (final n in names) if (!_urls.containsKey(n) && !_missing.contains(n)) n];
     for (var i = 0; i < todo.length; i += 4) {

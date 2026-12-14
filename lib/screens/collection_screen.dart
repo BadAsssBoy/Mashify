@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../core/utils.dart';
 import '../models/track.dart';
+import '../services/downloads.dart';
 import '../services/library_controller.dart';
 import '../services/player_controller.dart';
 import '../widgets/common.dart';
@@ -11,7 +12,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/track_menu.dart';
 import '../widgets/track_tile.dart';
 
-enum CollectionKind { liked, recents, playlist }
+enum CollectionKind { liked, recents, playlist, downloads }
 
 /// Songs in Liked Songs / Recently played / a playlist.
 class CollectionScreen extends StatelessWidget {
@@ -22,6 +23,12 @@ class CollectionScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (kind != CollectionKind.downloads) return _body(context);
+    // the downloads list changes as songs finish or are removed
+    return ListenableBuilder(listenable: Downloads.I, builder: (ctx, _) => _body(ctx));
+  }
+
+  Widget _body(BuildContext context) {
     final lib = LibraryScope.of(context);
     final c = PlayerScope.of(context);
     final cs = Theme.of(context).colorScheme;
@@ -42,6 +49,11 @@ class CollectionScreen extends StatelessWidget {
         tracks = lib.recents;
         cover = const _GradientCover(
             icon: Icons.history_rounded, colors: [Color(0xFF0D7377), Color(0xFF14274E)]);
+      case CollectionKind.downloads:
+        title = 'Downloads';
+        tracks = Downloads.I.tracks;
+        cover = const _GradientCover(
+            icon: Icons.download_done_rounded, colors: [Color(0xFF1E8E5A), Color(0xFF14274E)]);
       case CollectionKind.playlist:
         title = pl?.name ?? 'Playlist';
         tracks = pl?.tracks ?? const [];
@@ -103,6 +115,38 @@ class CollectionScreen extends StatelessWidget {
                     }
                   },
                 ),
+              if ((kind == CollectionKind.liked || kind == CollectionKind.playlist) &&
+                  tracks.isNotEmpty &&
+                  Downloads.I.supported)
+                IconButton(
+                  tooltip: 'Download all',
+                  icon: const Icon(Icons.download_rounded),
+                  onPressed: () {
+                    Downloads.I.enqueueAll(tracks);
+                    toast(ScaffoldMessenger.of(context), 'Downloading ${plural(tracks.length, 'song')}…');
+                  },
+                ),
+              if (kind == CollectionKind.downloads && tracks.isNotEmpty)
+                IconButton(
+                  tooltip: 'Remove all downloads',
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => GlassDialog(
+                        title: const Text('Remove all downloads?'),
+                        content: const Text('The songs will be deleted from this phone.'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+                          FilledButton(
+                              onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Remove')),
+                        ],
+                      ),
+                    );
+                    if (ok == true) Downloads.I.removeAll();
+                  },
+                ),
               if (kind == CollectionKind.recents && tracks.isNotEmpty)
                 IconButton(
                   tooltip: 'Clear',
@@ -125,7 +169,10 @@ class CollectionScreen extends StatelessWidget {
                   const SizedBox(height: 4),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Text(plural(tracks.length, 'song'),
+                    child: Text(
+                        kind == CollectionKind.downloads && tracks.isNotEmpty
+                            ? '${plural(tracks.length, 'song')} · ${Downloads.fmt(Downloads.I.totalBytes)}'
+                            : plural(tracks.length, 'song'),
                         style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                   ),
                   const SizedBox(height: 16),
@@ -172,6 +219,8 @@ class CollectionScreen extends StatelessWidget {
                     CollectionKind.liked => 'Tap the heart on any song to save it here.',
                     CollectionKind.recents => 'Songs you play will show up here.',
                     CollectionKind.playlist => 'Empty playlist. Use "Add to playlist" on any song.',
+                    CollectionKind.downloads =>
+                      'Songs you download are saved here and play without internet.\nUse "Download" in a song\'s menu.',
                   },
                   textAlign: TextAlign.center,
                   style: TextStyle(color: cs.onSurfaceVariant),
@@ -191,11 +240,13 @@ class CollectionScreen extends StatelessWidget {
                     CollectionKind.liked => 'Remove from Liked Songs',
                     CollectionKind.playlist => 'Remove from this playlist',
                     CollectionKind.recents => 'Remove',
+                    CollectionKind.downloads => 'Remove download',
                   },
                   onRemove: switch (kind) {
                     CollectionKind.liked => () => lib.removeFromLiked(t.id),
                     CollectionKind.playlist => () => lib.removeFromPlaylist(pl?.id ?? '', t.id),
                     CollectionKind.recents => null,
+                    CollectionKind.downloads => () => Downloads.I.remove(t.id),
                   },
                 );
               },

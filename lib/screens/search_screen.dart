@@ -91,7 +91,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
     super.initState();
     _scroll.addListener(_onScroll);
     // fetch the artist photos shortly after launch, once the home feed has started loading
-    Future<void>.delayed(const Duration(seconds: 2), () => ArtistImages.warm(_artists));
+    Future<void>.delayed(const Duration(seconds: 8), () => ArtistImages.warm(_artists));
   }
 
   @override

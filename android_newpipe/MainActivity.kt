@@ -2,6 +2,10 @@ package __PKG__
 
 import android.content.Context
 import android.content.Intent
+import android.media.audiofx.DynamicsProcessing
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.PowerManager
 import android.net.wifi.WifiManager
 import android.net.Uri
@@ -24,6 +28,13 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Network state (online / Wi-Fi / metered) and change notifications for the Dart side
+        val net = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sur/net")
+        net.setMethodCallHandler { call, result ->
+            if (call.method == "get") result.success(NetWatch.info(applicationContext))
+            else result.notImplemented()
+        }
+        NetWatch.start(applicationContext) { mainHandler.post { net.invokeMethod("changed", null) } }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sur/newpipe")
             .setMethodCallHandler { call, result ->
                 fun run(block: () -> Any?) {
@@ -129,10 +140,31 @@ class MainActivity : AudioServiceActivity() {
                         if (q == null) result.error("ARG", "q missing", null)
                         else run { NewPipeBridge.search(q, call.argument<Boolean>("music") == true) }
                     }
+                    "powerState" -> {
+                        try {
+                            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                            val bm = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+                            val lv = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                            result.success(
+                                mapOf(
+                                    "saver" to pm.isPowerSaveMode,
+                                    "charging" to bm.isCharging,
+                                    "level" to (if (lv in 0..100) lv else 100),
+                                )
+                            )
+                        } catch (e: Throwable) {
+                            result.success(null)
+                        }
+                    }
                     "artistPhoto" -> {
                         val n = call.argument<String>("name")
                         if (n == null) result.error("ARG", "name missing", null)
                         else run { NewPipeBridge.artistPhoto(n) }
+                    }
+                    "stableVolume" -> {
+                        val session = call.argument<Int>("session")
+                        if (session == null) result.error("ARG", "session missing", null)
+                        else result.success(StableVolume.apply(session, call.argument<Boolean>("on") == true))
                     }
                     "searchMore" -> {
                         val t = call.argument<String>("token")
@@ -142,6 +174,53 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+}
+
+/// "Stable volume": a gentle compressor + limiter on the player's audio, so loud and quiet songs end up
+/// closer in loudness (an approximation: there is no per-song loudness data to normalize with).
+object StableVolume {
+    private var effect: DynamicsProcessing? = null
+    private var session = -1
+
+    fun apply(sessionId: Int, on: Boolean): Boolean {
+        try {
+            if (!on) {
+                effect?.release()
+                effect = null
+                session = -1
+                return true
+            }
+            val cur = effect
+            if (cur != null && session == sessionId) {
+                cur.setEnabled(true)
+                return true
+            }
+            cur?.release()
+            val config = DynamicsProcessing.Config.Builder(
+                DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                2,
+                false, 0, // pre-EQ
+                true, 1, // one compressor band
+                false, 0, // post-EQ
+                true // limiter
+            ).build()
+            val e = DynamicsProcessing(0, sessionId, config)
+            // above -24 dB: 3:1 compression, +6 dB make-up gain; the limiter catches peaks at -1 dB
+            e.setMbcBandAllChannelsTo(
+                0,
+                DynamicsProcessing.MbcBand(true, 20000f, 15f, 150f, 3f, -24f, 8f, -90f, 1f, 0f, 6f)
+            )
+            e.setLimiterAllChannelsTo(DynamicsProcessing.Limiter(true, true, 0, 1f, 60f, 10f, -1f, 0f))
+            e.setEnabled(true)
+            effect = e
+            session = sessionId
+            return true
+        } catch (t: Throwable) {
+            effect = null
+            session = -1
+            return false
+        }
     }
 }
 
@@ -172,6 +251,41 @@ object KeepAlive {
                 if (wake?.isHeld == true) wake?.release()
                 if (wifi?.isHeld == true) wifi?.release()
             }
+        } catch (_: Throwable) {
+        }
+    }
+}
+
+/// Reports the connection type and changes. Lives outside the activity so it keeps working
+/// while music plays in the background.
+object NetWatch {
+    private var callback: ConnectivityManager.NetworkCallback? = null
+
+    fun info(ctx: Context): Map<String, Any> {
+        return try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            val online = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            val wifi = caps != null && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+            mapOf("online" to online, "wifi" to wifi, "metered" to cm.isActiveNetworkMetered)
+        } catch (e: Throwable) {
+            mapOf("online" to true, "wifi" to true, "metered" to false)
+        }
+    }
+
+    @Synchronized
+    fun start(ctx: Context, onChange: () -> Unit) {
+        try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            callback?.let { cm.unregisterNetworkCallback(it) }
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = onChange()
+                override fun onLost(network: Network) = onChange()
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = onChange()
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            callback = cb
         } catch (_: Throwable) {
         }
     }

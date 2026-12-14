@@ -13,11 +13,17 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../core/music_filter.dart';
 import '../models/track.dart';
+import 'abr.dart';
+import 'audio_cache.dart';
 import 'chunked_source.dart';
+import 'power_policy.dart';
 import 'audio_handler.dart';
 import 'library_controller.dart';
 import 'lyrics_service.dart';
+import 'net_state.dart';
+import 'quality.dart';
 import 'yt_service.dart';
+import 'downloads.dart';
 
 enum LoopKind { off, all, one }
 
@@ -35,9 +41,52 @@ class PlayerController extends ChangeNotifier {
     _watch = Timer.periodic(const Duration(seconds: 4), (_) => _tick());
     // CPU/Wi-Fi stay awake during playback, so music doesn't stop in the background
     _keepSub = player.playingStream.distinct().listen(_setKeepAwake);
+    // Connection lost / back (Wi-Fi <-> mobile data too): react right away instead of waiting for a stall
+    NetState.info.addListener(_onNet);
+    // Gapless: the player moves on to the queued next song by itself
+    _idxSub = player.currentIndexStream.listen(_onIndex);
+    // Stable volume is an effect on the player's audio session: (re)attach when the session is known
+    _sessSub = player.androidAudioSessionIdStream.listen((_) => applyStableVolume());
+  }
+
+  /// Turns the "Stable volume" audio effect on or off, following the setting.
+  Future<void> applyStableVolume() async {
+    if (!Platform.isAndroid) return;
+    final id = player.androidAudioSessionId;
+    if (id == null) return;
+    try {
+      final ok = await const MethodChannel('sur/newpipe')
+          .invokeMethod<bool>('stableVolume', {'session': id, 'on': PlaybackPrefs.stableVolume});
+      if (PlaybackPrefs.stableVolume) {
+        debugPrint('[Mashify] stable volume: ${ok == true ? "on" : "not supported on this phone"}');
+      }
+    } catch (e) {
+      debugPrint('[Mashify] stable volume failed: $e');
+    }
+  }
+
+  bool _wasOnline = true;
+
+  void _onNet() {
+    final on = NetState.online;
+    final back = on && !_wasOnline;
+    _wasOnline = on;
+    if (!back) return;
+    final v = current;
+    if (v == null || _resolving || _recovering) return;
+    final st = player.processingState;
+    final stuck = st == ProcessingState.buffering || st == ProcessingState.loading || st == ProcessingState.idle;
+    // Only when playback is waiting for data (or failed): a song playing from its buffer is left alone
+    if (_error != null || (player.playing && stuck)) {
+      debugPrint('[Mashify] net: connection is back, resuming');
+      _recoverCount = 0;
+      _recover('network back');
+    }
   }
 
   late final StreamSubscription<bool> _keepSub;
+  late final StreamSubscription<int?> _idxSub;
+  late final StreamSubscription<int?> _sessSub;
 
   Future<void> _setKeepAwake(bool on) async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
@@ -156,6 +205,7 @@ class PlayerController extends ChangeNotifier {
     final cur = current;
     final oi = cur == null ? -1 : _original.indexWhere((x) => x.id == cur.id);
     _original.insert(oi < 0 ? _original.length : oi + 1, t);
+    _dropNext();
     notifyListeners();
   }
 
@@ -175,6 +225,7 @@ class PlayerController extends ChangeNotifier {
     final oi = _original.indexWhere((x) => x.id == t.id);
     if (oi >= 0) _original.removeAt(oi);
     if (i < _index) _index--;
+    _dropNext();
     notifyListeners();
   }
 
@@ -192,6 +243,7 @@ class PlayerController extends ChangeNotifier {
       _index++;
     }
     if (!_shuffle) _original = List.of(_queue);
+    _dropNext();
     notifyListeners();
   }
 
@@ -211,11 +263,13 @@ class PlayerController extends ChangeNotifier {
         _index = i < 0 ? 0 : i;
       }
     }
+    _dropNext();
     notifyListeners();
   }
 
   void cycleRepeat() {
     _repeat = LoopKind.values[(_repeat.index + 1) % LoopKind.values.length];
+    _dropNext(); // the queued next song may no longer be the right one (repeat one / all)
     notifyListeners();
   }
 
@@ -233,6 +287,7 @@ class PlayerController extends ChangeNotifier {
     _sleepAtEnd = false;
     if (d == Duration.zero) {
       _sleepAtEnd = true;
+      _dropNext(); // stop after this song: nothing may be queued behind it
     } else if (d != null) {
       _sleepAt = DateTime.now().add(d);
       _sleepTimer = Timer(d, () {
@@ -256,6 +311,213 @@ class PlayerController extends ChangeNotifier {
   /// Songs that got a 403 on chunked streaming: they play via the direct stream.
   final Set<String> _noChunk = {};
 
+  ChunkedHttpSource _chunkedFor(Track v, NpStream s, MediaItem item) => ChunkedHttpSource(
+        url: s.url,
+        headers: s.headers,
+        mime: s.mime,
+        tag: item,
+        onForbidden: () => _noChunk.add(v.id),
+        cacheId: v.id,
+        head: AudioCache.head(v.id, s),
+        refresh: () async {
+          // get a fresh link (force): only if the format/bitrate matches, otherwise the chunk sizes won't line up
+          final fresh = await yt.newPipeStreams(v.id, force: true);
+          for (final f in fresh) {
+            if (f.mime == s.mime && f.bitrate == s.bitrate) {
+              return (url: f.url, headers: f.headers);
+            }
+          }
+          return null;
+        },
+      );
+
+  // ---------- Fade between songs ----------
+  // The old song fades out over its last seconds and the next one fades in. (A real overlap needs two
+  // players at the same time, which doesn't fit the single player the notification and screens use.)
+  Timer? _fadeTimer;
+  DateTime? _fadeInStart;
+  bool _fadeInNext = false; // the next song starts by itself: fade it in
+  bool _manualSkip = false; // Next was pressed: no fade
+
+  int get _fadeMs => PlaybackPrefs.fadeSecs * 1000;
+
+  void _startFade() {
+    if (_fadeMs <= 0) return;
+    _fadeTimer ??= Timer.periodic(const Duration(milliseconds: 150), (_) => _fadeStep());
+  }
+
+  /// Stops the fade timer without touching the volume.
+  void _haltFade() {
+    _fadeTimer?.cancel();
+    _fadeTimer = null;
+    _fadeInStart = null;
+  }
+
+  /// Stops the fade and brings the volume back to normal.
+  void _stopFade() {
+    _haltFade();
+    if (player.volume != 1.0) unawaited(player.setVolume(1.0));
+  }
+
+  void _fadeStep() {
+    final ms = _fadeMs;
+    if (ms <= 0 || !player.playing) {
+      _stopFade();
+      return;
+    }
+    var vol = 1.0;
+    final start = _fadeInStart;
+    if (start != null) {
+      final e = DateTime.now().difference(start).inMilliseconds;
+      if (e >= ms) {
+        _fadeInStart = null;
+      } else {
+        vol = math.min(vol, e / ms);
+      }
+    }
+    final total = player.duration ?? current?.duration;
+    if (total != null && _repeat != LoopKind.one && _nextIndex() >= 0) {
+      final left = (total - player.position).inMilliseconds;
+      if (left < ms) vol = math.min(vol, math.max(0.0, left / ms));
+    }
+    if (vol >= 1.0 && _fadeInStart == null) {
+      _stopFade(); // nothing left to fade
+      return;
+    }
+    unawaited(player.setVolume(vol));
+  }
+
+  // ---------- Gapless playback ----------
+  // The player holds a small playlist: the playing song, and (in the last ~25 s) the next one already
+  // prepared behind it. When the song ends the player moves on by itself, with no pause.
+  ConcatenatingAudioSource? _playlist;
+  Track? _gaplessTrack; // the song queued behind the current one
+  int _gaplessIndex = -1; // its place in the queue
+  bool _gaplessBusy = false;
+
+  bool get _gaplessOn => Platform.isAndroid && PlaybackPrefs.gapless;
+
+  /// Gives a source to the player (wrapped in the gapless playlist when that is on).
+  Future<void> _setSource(AudioSource src, Duration? start) async {
+    _gaplessTrack = null;
+    _gaplessIndex = -1;
+    if (!_gaplessOn) {
+      _playlist = null;
+      await player.setAudioSource(src, initialPosition: start);
+      return;
+    }
+    final pl = ConcatenatingAudioSource(children: [src]);
+    _playlist = pl;
+    await player.setAudioSource(pl, initialPosition: start);
+  }
+
+  /// The source for a song that is not playing yet (a saved copy, or the best stream).
+  Future<AudioSource?> _buildSource(Track v) async {
+    final item = _itemFor(v);
+    final local = await Downloads.I.fileOf(v.id) ?? await AudioCache.file(v.id);
+    if (local != null) return AudioSource.uri(Uri.file(local.path), tag: item);
+    if (!NetState.online) return null;
+    final streams = await yt.newPipeStreams(v.id).timeout(const Duration(seconds: 30));
+    final top = Abr.order(streams, log: true);
+    if (top.isEmpty) return null;
+    final s = top.first;
+    if (_noChunk.contains(v.id)) return AudioSource.uri(Uri.parse(s.url), headers: s.headers, tag: item);
+    return _chunkedFor(v, s, item);
+  }
+
+  /// Index the song after the current one has in the queue, or -1 (the end).
+  int _nextIndex() {
+    if (_index + 1 < _queue.length) return _index + 1;
+    return (_repeat == LoopKind.all && _queue.length > 1) ? 0 : -1;
+  }
+
+  /// Called every few seconds: near the end of a song, put the next one behind it.
+  void _maybeAppendNext() {
+    final pl = _playlist;
+    if (!_gaplessOn) {
+      if (_gaplessTrack != null) _dropNext();
+      return;
+    }
+    if (pl == null || _gaplessTrack != null || _gaplessBusy) return;
+    if (_repeat == LoopKind.one || _sleepAtEnd) return;
+    if (player.processingState != ProcessingState.ready) return;
+    final total = player.duration ?? current?.duration;
+    if (total == null || total - player.position > const Duration(seconds: 25)) return;
+    unawaited(_appendNext(pl));
+  }
+
+  Future<void> _appendNext(ConcatenatingAudioSource pl) async {
+    final n = _nextIndex();
+    if (n < 0) return;
+    final t = _queue[n];
+    final token = _token;
+    _gaplessBusy = true;
+    try {
+      final src = await _buildSource(t);
+      if (src == null || token != _token || !identical(pl, _playlist)) return;
+      // the queue may have changed while the source was being prepared
+      final n2 = _nextIndex();
+      if (n2 != n || _queue[n2].id != t.id || (player.currentIndex ?? 0) != 0 || _gaplessTrack != null) return;
+      await pl.add(src);
+      if (token != _token || !identical(pl, _playlist)) return;
+      _gaplessTrack = t;
+      _gaplessIndex = n;
+      debugPrint('[Mashify] gapless: ${t.id} is ready behind the current song');
+    } catch (e) {
+      debugPrint('[Mashify] gapless: couldn\'t queue the next song: ${e.toString().split('\n').first}');
+    } finally {
+      _gaplessBusy = false;
+    }
+  }
+
+  /// Takes the queued next song out again (the queue, repeat or sleep timer changed).
+  void _dropNext() {
+    final pl = _playlist;
+    if (pl == null || _gaplessTrack == null) return;
+    _gaplessTrack = null;
+    _gaplessIndex = -1;
+    // only while the first song is still the one playing
+    if (pl.length > 1 && (player.currentIndex ?? 0) == 0) {
+      unawaited(pl.removeAt(1).then<void>((_) {}, onError: (_) {}));
+    }
+  }
+
+  /// The player moved to another item of the playlist: the queued song has started, with no gap.
+  void _onIndex(int? i) {
+    final pl = _playlist;
+    final t = _gaplessTrack;
+    if (pl == null || t == null || i == null || i < 1) return;
+    _gaplessTrack = null;
+    var n = _gaplessIndex;
+    _gaplessIndex = -1;
+    if (n < 0 || n >= _queue.length || _queue[n].id != t.id) n = _queue.indexWhere((x) => x.id == t.id);
+    if (n < 0) return;
+    if (_recoverCount == 0) Abr.onGood(); // the song before was smooth
+    final token = ++_token;
+    _index = n;
+    _recoverCount = 0;
+    _error = null;
+    _stallSince = null;
+    _lastPos = Duration.zero;
+    debugPrint('[Mashify] gapless: now playing ${t.id}');
+    if (_fadeMs > 0 && !_manualSkip) {
+      _fadeInStart = DateTime.now(); // the old song faded out: fade the new one in
+      _startFade();
+    } else {
+      _stopFade();
+    }
+    _manualSkip = false;
+    handler?.setItem(_itemFor(t));
+    library.addRecent(t);
+    unawaited(_loadScheme(t, token));
+    _prefetchNext(token);
+    LyricsService.warm(t);
+    unawaited(_maybeExtend());
+    notifyListeners();
+    // the finished song leaves the playlist
+    unawaited(pl.removeAt(0).then<void>((_) {}, onError: (_) {}));
+  }
+
   /// Resolves the stream link and gives it to the player. With [start], begins from that position (recovery).
   /// true = playback has started.
   Future<bool> _startSource(Track v, MediaItem item, int token,
@@ -263,14 +525,44 @@ class PlayerController extends ChangeNotifier {
     Object? lastError;
     var ok = false;
     if (Platform.isAndroid) {
-      for (var attempt = 0; attempt < 2 && !ok; attempt++) {
+      // A full copy on the phone (a download, or a song played to the end before):
+      // starts instantly and works offline
+      final downloaded = await Downloads.I.fileOf(v.id);
+      final saved = downloaded ?? await AudioCache.file(v.id);
+      if (saved != null) {
+        try {
+          await _setSource(AudioSource.uri(Uri.file(saved.path), tag: item), start)
+              .timeout(const Duration(seconds: 10));
+          if (token != _token) return false;
+          player.play(); // don't await
+          ok = true;
+          debugPrint('[Mashify] ${v.id} playing from ${downloaded != null ? "downloads" : "disk cache"}');
+        } catch (e) {
+          debugPrint('[Mashify] ${v.id} local copy failed: ${e.toString().split('\n').first}');
+          try {
+            await player.stop();
+          } catch (_) {}
+          try {
+            if (downloaded != null) {
+              await Downloads.I.remove(v.id); // broken download
+            } else {
+              await saved.delete(); // broken cache copy
+            }
+          } catch (_) {}
+        }
+      }
+      // Offline and not saved on the phone: don't wait for network timeouts
+      final offline = !NetState.online;
+      if (!ok && offline) lastError = 'offline';
+      for (var attempt = 0; attempt < 2 && !ok && !offline; attempt++) {
         try {
           final streams = await yt
               .newPipeStreams(v.id, force: force || attempt == 1)
               .timeout(const Duration(seconds: 40));
           debugPrint('[Mashify] ${v.id} newpipe: ${streams.length} audio streams (try ${attempt + 1})');
           // 1) chunked (small pieces) 2) direct link: if the first fails, the next
-          final top = streams.take(2).toList();
+          // adaptive bitrate: the quality the connection can carry first, lower ones as fallbacks
+          final top = Abr.order(streams, log: true).take(2).toList();
           // If this song's chunks get a 403, use the direct link next time (including recovery)
           final skipChunk = _noChunk.contains(v.id);
           final candidates = <(NpStream, bool)>[
@@ -282,26 +574,9 @@ class PlayerController extends ChangeNotifier {
             if (token != _token) return false;
             try {
               final AudioSource src = chunked
-                  ? ChunkedHttpSource(
-                      url: s.url,
-                      headers: s.headers,
-                      mime: s.mime,
-                      tag: item,
-                      onForbidden: () => _noChunk.add(v.id),
-                      refresh: () async {
-                        // get a fresh link (force): only if the format/bitrate matches, otherwise the chunk sizes won't line up
-                        final fresh = await yt.newPipeStreams(v.id, force: true);
-                        for (final f in fresh) {
-                          if (f.mime == s.mime && f.bitrate == s.bitrate) {
-                            return (url: f.url, headers: f.headers);
-                          }
-                        }
-                        return null;
-                      })
+                  ? _chunkedFor(v, s, item)
                   : AudioSource.uri(Uri.parse(s.url), headers: s.headers, tag: item);
-              await player
-                  .setAudioSource(src, initialPosition: start)
-                  .timeout(const Duration(seconds: 15));
+              await _setSource(src, start).timeout(const Duration(seconds: 15));
               if (token != _token) return false;
               player.play(); // don't await
               ok = true;
@@ -339,10 +614,13 @@ class PlayerController extends ChangeNotifier {
       }
     }
     if (!ok && token == _token) {
+      _playlist = null;
       debugPrint('[Mashify] all clients failed for ${v.id}: $lastError');
       var why = (lastError ?? 'no audio streams returned').toString().split('\n').first;
       if (why.length > 140) why = why.substring(0, 140);
-      _error = 'Couldn\'t play this track.\n[$why]';
+      _error = !NetState.online
+          ? 'You\'re offline. This song isn\'t saved on your phone.'
+          : 'Couldn\'t play this track.\n[$why]';
     }
     return ok;
   }
@@ -350,7 +628,8 @@ class PlayerController extends ChangeNotifier {
   /// Autoplay: when only a few songs remain, append more so Next never runs dry
   /// (like Spotify / YT Music). First the source list's next page, otherwise songs by the same artist.
   Future<void> _maybeExtend() async {
-    if (_extending || _index < 0 || _queue.length - _index > 3) return;
+    // Offline there is nothing to fetch: the queue just ends after the last saved song
+    if (_extending || _index < 0 || _queue.length - _index > 3 || !NetState.online) return;
     _extending = true;
     try {
       final seen = _queue.map((t) => t.id).toSet();
@@ -392,8 +671,17 @@ class PlayerController extends ChangeNotifier {
     if (i < 0 || i >= _queue.length) return;
     final token = ++_token;
     _index = i;
+    _manualSkip = false;
+    if (_fadeInNext && _fadeMs > 0) {
+      _haltFade();
+      unawaited(player.setVolume(0.0)); // starts silent, then fades in
+    } else {
+      _fadeInNext = false;
+      _stopFade();
+    }
     unawaited(_maybeExtend());
     yt.cancelPrefetch();
+    unawaited(PowerPolicy.refresh());
     _resolving = true;
     _error = null;
     _recoverCount = 0;
@@ -406,18 +694,36 @@ class PlayerController extends ChangeNotifier {
 
     yt.playbackStart();
     try {
-      yt.prefetch(v.id); // start resolving the link without waiting for stop()
+      // start resolving the link without waiting for stop() (not needed when a full copy is on disk)
+      if (!Downloads.I.has(v.id)) {
+        unawaited(AudioCache.file(v.id).then<void>((f) {
+          if (f == null) yt.prefetch(v.id);
+        }, onError: (_) => yt.prefetch(v.id)));
+      }
       await player.stop();
       final item = _itemFor(v);
       handler?.setItem(item);
       final ok = await _startSource(v, item, token);
       if (ok) {
         player.setSpeed(_speed);
+        if (_fadeInNext) {
+          _fadeInNext = false;
+          _fadeInStart = DateTime.now();
+          _startFade();
+        }
         library.addRecent(v);
         _prefetchNext(token);
         // No battery popup: like Spotify/YT Music, it works with a foreground service + wake lock
         // Lyrics are ready in advance, so they show instantly when the Lyrics tab opens
-        unawaited(LyricsService.fetch(v).then<void>((_) {}, onError: (_) {}));
+        LyricsService.warm(v);
+      } else if (token == _token && !NetState.online) {
+        // Offline: jump to the next song that is saved on the phone instead of stopping
+        final j = await _nextLocal(i);
+        if (j != null && token == _token) {
+          debugPrint('[Mashify] offline: skipping to a saved song');
+          unawaited(_playAt(j));
+          return;
+        }
       }
     } catch (e) {
       debugPrint('[Mashify] play error: $e');
@@ -425,10 +731,25 @@ class PlayerController extends ChangeNotifier {
     } finally {
       yt.playbackEnd();
       if (token == _token) {
+        if (_fadeInNext) {
+          _fadeInNext = false; // the song didn't start: back to normal volume
+          _stopFade();
+        }
         _resolving = false;
         notifyListeners();
       }
     }
+  }
+
+  /// Is a full copy of this song on the phone (so it plays without internet)?
+  Future<bool> _isLocal(String id) async => Downloads.I.has(id) || (await AudioCache.file(id)) != null;
+
+  /// Index of the next queued song that can play offline, or null.
+  Future<int?> _nextLocal(int from) async {
+    for (var j = from + 1; j < _queue.length; j++) {
+      if (await _isLocal(_queue[j].id)) return j;
+    }
+    return null;
   }
 
   /// Once, right after the first song plays: asks Android to let Mashify run in the background.
@@ -465,6 +786,8 @@ class PlayerController extends ChangeNotifier {
         return;
       }
     }
+    if (_recoverCount == 0) Abr.onGood(); // a smooth song: quality may go back up
+    if (_fadeMs > 0) _fadeInNext = true; // the next song fades in
     next(auto: true);
   }
 
@@ -480,6 +803,7 @@ class PlayerController extends ChangeNotifier {
     }
     _recoverCount++;
     _lastRecoverAt = DateTime.now();
+    if (why.startsWith('stalled')) Abr.onStall(); // buffering ran dry: lower quality
     _recovering = true;
     final token = _token;
     final pos = player.position == Duration.zero ? _lastPos : player.position;
@@ -506,13 +830,23 @@ class PlayerController extends ChangeNotifier {
   void _tick() {
     if (current == null || _resolving || _recovering) return;
     // If the volume got stuck low (ducked), fix it
-    if (player.playing && player.volume < 1.0) {
+    if (player.playing && player.volume < 1.0 && _fadeTimer == null) {
       if (++_lowVolTicks >= 3) {
         player.setVolume(1.0);
         _lowVolTicks = 0;
       }
     } else {
       _lowVolTicks = 0;
+    }
+    _maybeAppendNext();
+    if (_fadeMs <= 0) {
+      if (_fadeTimer != null) _stopFade();
+    } else if (player.playing && _fadeTimer == null && _repeat != LoopKind.one) {
+      // close to the end of the song: start the fade-out timer
+      final total = player.duration ?? current?.duration;
+      if (total != null && _nextIndex() >= 0 && total - player.position < Duration(milliseconds: _fadeMs + 6000)) {
+        _startFade();
+      }
     }
     if (!player.playing) {
       _stallSince = null;
@@ -540,17 +874,19 @@ class PlayerController extends ChangeNotifier {
   /// Resolves the next song's stream link in advance, so it plays instantly when next is pressed.
   void _prefetchNext(int token) {
     Future<void>.delayed(const Duration(seconds: 2), () {
-      if (token != _token) return;
+      if (token != _token || !NetState.online) return;
       final n = _index + 1 < _queue.length ? _index + 1 : (_repeat == LoopKind.all ? 0 : -1);
       if (n >= 0 && n < _queue.length) {
-        yt.prefetch(_queue[n].id);
-        unawaited(LyricsService.fetch(_queue[n]).then<void>((_) {}, onError: (_) {}));
+        if (!Downloads.I.has(_queue[n].id)) yt.prefetchWithHead(_queue[n].id);
+        LyricsService.warm(_queue[n]);
       }
-      // and the song after that (a bit later), so skipping is fast too
+      // On Wi-Fi also the song after that (a bit later), so skipping is fast too.
+      // On mobile data only the next one, to save data.
+      if (!NetState.onWifi) return;
       Future<void>.delayed(const Duration(seconds: 6), () {
         if (token != _token) return;
         final n2 = n + 1;
-        if (n >= 0 && n2 < _queue.length) yt.prefetch(_queue[n2].id);
+        if (n >= 0 && n2 < _queue.length && !Downloads.I.has(_queue[n2].id)) yt.prefetchWithHead(_queue[n2].id);
       });
     });
   }
@@ -570,14 +906,24 @@ class PlayerController extends ChangeNotifier {
   void next({bool auto = false}) {
     if (auto && _sleepAtEnd) {
       _sleepAtEnd = false;
+      _fadeInNext = false;
+      _stopFade();
       player.pause();
       player.seek(Duration.zero);
       notifyListeners();
       return;
     }
     if (auto && _repeat == LoopKind.one) {
+      _fadeInNext = false;
+      _stopFade();
       player.seek(Duration.zero);
       player.play();
+      return;
+    }
+    // The next song is already prepared behind this one: switch to it right away
+    if (!auto && _gaplessTrack != null && _gaplessIndex == _index + 1 && !_resolving && !_recovering) {
+      _manualSkip = true;
+      player.seekToNext();
       return;
     }
     if (_index + 1 < _queue.length) {
@@ -585,6 +931,8 @@ class PlayerController extends ChangeNotifier {
     } else if (_repeat == LoopKind.all && _queue.isNotEmpty) {
       _playAt(0);
     } else if (auto) {
+      _fadeInNext = false;
+      _stopFade();
       player.pause();
       player.seek(Duration.zero);
     }
@@ -603,6 +951,10 @@ class PlayerController extends ChangeNotifier {
     _sub.cancel();
     _errSub.cancel();
     _keepSub.cancel();
+    _idxSub.cancel();
+    _sessSub.cancel();
+    _fadeTimer?.cancel();
+    NetState.info.removeListener(_onNet);
     _setKeepAwake(false);
     _watch?.cancel();
     _sleepTimer?.cancel();

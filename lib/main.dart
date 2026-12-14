@@ -6,8 +6,11 @@ import 'core/theme.dart';
 import 'screens/root_shell.dart';
 import 'services/audio_handler.dart';
 import 'services/library_controller.dart';
+import 'services/net_state.dart';
 import 'services/player_controller.dart';
+import 'services/quality.dart';
 import 'services/yt_service.dart';
+import 'services/downloads.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -22,8 +25,12 @@ Future<void> main() async {
     statusBarBrightness: Brightness.dark,
   ));
 
+  await NetState.init(); // online / Wi-Fi state first: quality choice depends on it
+  await Quality.load();
+  await PlaybackPrefs.load();
   final library = await LibraryController.load();
   final controller = PlayerController(YtService(), library);
+  await Downloads.I.init(controller.yt); // saved songs, so they play offline from the first tap
 
   // Background playback + notification / lock-screen controls (prev / play / next)
   controller.handler = await AudioService.init(

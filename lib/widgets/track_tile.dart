@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../core/utils.dart';
 import '../models/track.dart';
+import '../services/downloads.dart';
 import '../services/player_controller.dart';
 import 'common.dart';
 import 'track_menu.dart';
@@ -82,11 +83,27 @@ class TrackTile extends StatelessWidget {
                         ),
                   ),
                   const SizedBox(height: 3),
-                  Text(
-                    '${track.cleanArtist}  ·  ${formatDuration(track.duration)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                  Row(
+                    children: [
+                      // small mark when the song is saved on the phone
+                      ListenableBuilder(
+                        listenable: Downloads.I,
+                        builder: (_, __) => Downloads.I.has(track.id)
+                            ? Padding(
+                                padding: const EdgeInsets.only(right: 5),
+                                child: Icon(Icons.download_done_rounded, size: 15, color: cs.primary),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                      Expanded(
+                        child: Text(
+                          '${track.cleanArtist}  ·  ${formatDuration(track.duration)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

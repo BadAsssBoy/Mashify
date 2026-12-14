@@ -1,8 +1,12 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/track.dart';
+import '../services/downloads.dart';
 import '../services/library_controller.dart';
+import '../services/net_state.dart';
 import '../services/player_controller.dart';
 import 'common.dart';
 import 'glass.dart';
@@ -135,6 +139,73 @@ Future<void> showTrackMenu(
                 toast(messenger, 'Added to queue');
               },
             ),
+            if (Platform.isAndroid)
+              ListenableBuilder(
+                listenable: Downloads.I,
+                builder: (ctx, _) {
+                  final dl = Downloads.I;
+                  switch (dl.statusOf(t.id)) {
+                    case DownloadStatus.done:
+                      return ListTile(
+                        leading: Icon(Icons.download_done_rounded, color: cs.primary),
+                        title: const Text('Downloaded'),
+                        subtitle: const Text('Tap to remove from this phone'),
+                        onTap: () {
+                          dl.remove(t.id);
+                          close();
+                          toast(messenger, 'Download removed');
+                        },
+                      );
+                    case DownloadStatus.downloading:
+                      return ListTile(
+                        leading: ValueListenableBuilder<double>(
+                          valueListenable: dl.progress,
+                          builder: (_, p, __) => SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(value: p <= 0 ? null : p, strokeWidth: 2.5),
+                          ),
+                        ),
+                        title: ValueListenableBuilder<double>(
+                          valueListenable: dl.progress,
+                          builder: (_, p, __) => Text('Downloading ${(p * 100).round()}%'),
+                        ),
+                        subtitle: const Text('Tap to cancel'),
+                        onTap: () {
+                          dl.cancel(t.id);
+                          close();
+                        },
+                      );
+                    case DownloadStatus.queued:
+                      return ListTile(
+                        leading: const Icon(Icons.schedule_rounded),
+                        title: Text(dl.waiting ?? 'Waiting to download'),
+                        subtitle: const Text('Tap to cancel'),
+                        onTap: () {
+                          dl.cancel(t.id);
+                          close();
+                        },
+                      );
+                    case DownloadStatus.failed:
+                    case DownloadStatus.none:
+                      final failed = dl.statusOf(t.id) == DownloadStatus.failed;
+                      return ListTile(
+                        leading: Icon(failed ? Icons.error_outline_rounded : Icons.download_rounded,
+                            color: failed ? cs.error : null),
+                        title: Text(failed ? 'Download failed. Try again' : 'Download'),
+                        onTap: () {
+                          dl.enqueue(t);
+                          close();
+                          toast(
+                              messenger,
+                              dl.wifiOnly && !NetState.onWifi
+                                  ? 'Will download when Wi-Fi is on'
+                                  : 'Downloading…');
+                        },
+                      );
+                  }
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.link_rounded),
               title: const Text('Copy link'),
