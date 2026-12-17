@@ -1,25 +1,21 @@
-## New in 1.6.0
+## Mashify 1.7.0
 
-**Music tab**
-- Brand new Music tab with its own design: featured release, ranked charts and artist shelves
-- Only official released songs (Topic audio): no remixes, covers, lofi, live versions or compilations
-- "New releases" section on top with the latest Bangla, Hindi and English songs
-- 20 artist sections (Tahsan, Habib Wahid, Arnob, Minar Rahman, Arijit Singh, Atif Aslam, Taylor Swift and more) with only that artist's songs
-- A song never repeats in another category; "Show all" follows the same rules with infinite scroll
+### New
+- **Stable volume**: evens out loud and quiet songs (Playback Settings)
+- **Fade between songs**: fade out and in on track change, adjustable length
+- **Light / Dark / Device theme** in Appearance, with a proper light mode
+- **Liquid glass UI**: iOS-style glass on the nav bar, sheets, menus and mini player; frosted glass buttons and chips
+- **Redesigned Library**: filter chips (Playlists, Liked, Recent, Downloaded), list/grid toggle, sort menu, search
+- **Redesigned Mashify tab**: simple settings list with Appearance, Playback Settings, Notifications, Data & Storage, Privacy & Security, About
+- **Data & Storage**: data usage, cache limit and clear, downloads size
+- **Playback settings**: prefetch on mobile data, keep notification, update check toggle
+- **Check for updates** moved into About
 
-**Search**
-- Search shows the official audio release first
-- New search page: top result card, All / Songs / Videos filter, Shuffle button
-- Popular artists row with official artist photos, recent searches as a list, more browse categories
-- Next never runs out: search, artist and category lists keep adding songs automatically
+### Changed
+- Flat Spotify-style backgrounds (gradient glows removed)
+- Home: logo removed from the top row
+- Settings pages: back button removed (use the system back)
 
-**Playback**
-- Songs start faster: links of songs on screen and top search results are prepared in advance
-- Expired stream links are refreshed in the background without stopping the music
-- Bangladeshi Music section on Home
-
-**Lyrics**
-- Exact-match lyrics first, much stricter song matching, and no more lofi/remix lyrics on the original song
-
-**Performance**
-- Smoother scrolling, lower CPU/GPU use and less battery drain and heat
+### Fixed
+- Home scroll lag from glass chips
+- Glass buttons losing their shape on scroll
