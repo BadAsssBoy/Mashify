@@ -6,11 +6,13 @@ import '../services/player_controller.dart';
 import '../widgets/glass.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/offline_banner.dart';
+import '../services/quality.dart';
 import '../widgets/update_sheet.dart';
 import 'home_screen.dart';
 import 'library_screen.dart';
 import 'profile_screen.dart';
 import 'search_screen.dart';
+import '../core/theme.dart';
 
 /// Home / Search tabs at the bottom, with the mini player above them.
 class RootShell extends StatefulWidget {
@@ -28,7 +30,7 @@ class _RootShellState extends State<RootShell> {
     super.initState();
     // Check for a new version a little after the app opens
     Future<void>.delayed(const Duration(seconds: 5), () {
-      if (mounted) checkForUpdate(context);
+      if (mounted && PlaybackPrefs.updateCheck) checkForUpdate(context);
     });
   }
 
@@ -45,8 +47,6 @@ class _RootShellState extends State<RootShell> {
       extendBody: true,
       body: Stack(
         children: [
-          // Refraction is only visible if there is something behind the glass
-          const Positioned.fill(child: _Aurora()),
           Theme(
             data: Theme.of(context).copyWith(scaffoldBackgroundColor: Colors.transparent),
             child: IndexedStack(
@@ -138,6 +138,7 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -149,7 +150,7 @@ class _NavItem extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             IconTheme(
-              data: IconThemeData(color: selected ? Colors.white : Colors.white70),
+              data: IconThemeData(color: selected ? cs.onSurface : cs.onSurfaceVariant),
               child: icon,
             ),
             const SizedBox(height: 2),
@@ -157,7 +158,7 @@ class _NavItem extends StatelessWidget {
                 style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    color: selected ? Colors.white : Colors.white70)),
+                    color: selected ? cs.onSurface : cs.onSurfaceVariant)),
           ],
         ),
       ),
@@ -172,6 +173,7 @@ class _Aurora extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final light = Theme.of(context).brightness == Brightness.light;
     Widget blob(Alignment a, Color c, double size, [double alpha = 0.6]) => Align(
           alignment: a,
           child: Container(
@@ -180,7 +182,11 @@ class _Aurora extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: RadialGradient(
-                  colors: [c.withValues(alpha: alpha), c.withValues(alpha: alpha * 0.35), c.withValues(alpha: 0)],
+                  colors: [
+                    c.withValues(alpha: light ? alpha * 0.9 : alpha),
+                    c.withValues(alpha: light ? alpha * 0.3 : alpha * 0.35),
+                    c.withValues(alpha: 0),
+                  ],
                   stops: const [0, 0.5, 1]),
             ),
           ),
@@ -226,6 +232,7 @@ class _GlassNav extends StatelessWidget {
     return LayoutBuilder(builder: (context, cons) {
       final w = cons.maxWidth;
       final itemW = (w - _pad * 2) / _navItems.length;
+      final light = Theme.of(context).brightness == Brightness.light;
       // opaque: taps on the nav don't reach the cards behind it
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -236,10 +243,22 @@ class _GlassNav extends StatelessWidget {
           children: [
             // 1) the nav bar glass
             LiquidGlassLayer(
-              settings: LiquidGlassSettings.ios27Regular(brightness: Brightness.dark),
+              settings: regularGlass(light),
               child: LiquidGlass(
                 shape: const LiquidRoundedSuperellipse(borderRadius: 34),
-                child: SizedBox(width: w, height: _h),
+                // touch glow follows the finger across the bar
+                child: GlassGlow(
+                hitTestBehavior: HitTestBehavior.translucent,
+                glowColor: light ? Colors.black12 : Colors.white24,
+                // light theme: a white wash on the glass, so it doesn't look gray
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(34),
+                    color: light ? Colors.white.withValues(alpha: 0.55) : null,
+                  ),
+                  child: SizedBox(width: w, height: _h),
+                ),
+                ),
               ),
             ),
             // 2) the sliding glass lens (below the icons, so text isn't flipped or distorted)
@@ -258,7 +277,11 @@ class _GlassNav extends StatelessWidget {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(30),
-                        color: Colors.white.withValues(alpha: 0.08),
+                        // a faint wash so the selected tab reads on both backgrounds
+                        // light mode: a white lens (a dark wash looked like a muddy blob)
+                        color: Theme.of(context).brightness == Brightness.light
+                            ? Colors.white.withValues(alpha: 0.55)
+                            : AppTheme.ink(0.06),
                       ),
                     ),
                   ),

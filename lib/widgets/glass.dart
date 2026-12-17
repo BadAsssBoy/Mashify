@@ -8,7 +8,20 @@ import 'package:material_ui/material_ui.dart';
 ImageFilter _glassFilter(double blur) =>
     ImageFilter.blur(sigmaX: blur, sigmaY: blur, tileMode: TileMode.clamp);
 
-class GlassPanel extends StatelessWidget {
+/// The "regular" liquid glass material for the current theme.
+/// Light: clear (no gray wash) so the refraction and reflections show against a bright page.
+LiquidGlassSettings regularGlass(bool light) => light
+    // the "regular" light preset rendered gray/dark on a white page; the clear one stays bright
+    ? LiquidGlassSettings.ios27Clear(tintAmount: 0.0)
+    : LiquidGlassSettings.ios27Regular(brightness: Brightness.dark, tintAmount: 0.5);
+
+/// The "clear" material (more see-through, thinner): for small buttons and chips.
+LiquidGlassSettings clearGlass() => LiquidGlassSettings.ios27Clear(tintAmount: 0.0);
+
+/// Wraps a glass widget in the squash and stretch effect when [on].
+
+
+class GlassPanel extends StatefulWidget {
   const GlassPanel({
     super.key,
     required this.child,
@@ -17,7 +30,15 @@ class GlassPanel extends StatelessWidget {
     this.padding,
     this.topOnly = false,
     this.tint,
+    this.clear = false,
+    this.interactive = false,
   });
+
+  /// Small touchable glass (buttons, chips): adds the iOS-like squash and stretch on drag.
+  final bool interactive;
+
+  /// Use the thinner, more transparent "clear" glass.
+  final bool clear;
 
   final Widget child;
   final double radius;
@@ -29,15 +50,99 @@ class GlassPanel extends StatelessWidget {
   final Color? tint;
 
   @override
+  State<GlassPanel> createState() => _GlassPanelState();
+}
+
+class _GlassPanelState extends State<GlassPanel> {
+  // Small buttons use frosted glass (no shader); other panels use the real liquid glass.
+
+  GlassPanel get w => widget;
+  double get radius => widget.radius;
+  double get blur => widget.blur;
+  bool get topOnly => widget.topOnly;
+  bool get clear => widget.clear;
+  bool get interactive => widget.interactive;
+  Color? get tint => widget.tint;
+  EdgeInsetsGeometry? get padding => widget.padding;
+  Widget get child => widget.child;
+
+  @override
   Widget build(BuildContext context) {
     // Fully rounded shapes (pill/card) use real Liquid Glass (refraction shader).
     // Sheets with a rounded top keep the old blur glass.
+    final light = Theme.of(context).brightness == Brightness.light;
     if (!topOnly) {
+      final body = Padding(padding: padding ?? EdgeInsets.zero, child: child);
+      // Small buttons scroll with their page. Shader glass loses its shape inside scrolling
+      // content (seen in screen recordings), so they use frosted glass made of normal widgets:
+      // backdrop blur + tinted gradient + rim + top highlight, close to the nav bar's look.
+      if (interactive) {
+        final r = BorderRadius.circular(radius);
+        final ink = light ? Colors.black : Colors.white;
+        return ClipRRect(
+          borderRadius: r,
+          child: BackdropFilter(
+            filter: _glassFilter(16),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: r,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: light
+                      ? [Colors.white.withValues(alpha: 0.62), Colors.white.withValues(alpha: 0.34)]
+                      : [Colors.white.withValues(alpha: 0.26), Colors.white.withValues(alpha: 0.08)],
+                ),
+                border: Border.all(color: ink.withValues(alpha: light ? 0.12 : 0.34), width: 1.1),
+              ),
+              child: Stack(
+                children: [
+                  body,
+                  // specular highlight along the top edge
+                  Positioned(
+                    top: 0,
+                    left: radius * 0.6,
+                    right: radius * 0.6,
+                    height: 1,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(colors: [
+                            Colors.white.withValues(alpha: 0),
+                            Colors.white.withValues(alpha: light ? 0.9 : 0.75),
+                            Colors.white.withValues(alpha: 0),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
       return LiquidGlassLayer(
-        settings: LiquidGlassSettings.ios27Regular(brightness: Brightness.dark),
+        settings: clear ? clearGlass() : regularGlass(light),
         child: LiquidGlass(
           shape: LiquidRoundedSuperellipse(borderRadius: radius),
-          child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
+          // light mode: a light wash so the glass does not look dark/black on a white page
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              color: light ? Colors.white.withValues(alpha: 0.50) : null,
+            ),
+            // touch glow follows the finger on the bigger panels only (small buttons: no glow,
+            // it made their glass jump out of place)
+            child: interactive
+                ? body
+                : GlassGlow(
+                    hitTestBehavior: HitTestBehavior.translucent,
+                    glowColor: light ? Colors.black12 : Colors.white24,
+                    glowRadius: 1.2,
+                    child: body,
+                  ),
+          ),
         ),
       );
     }
@@ -55,14 +160,18 @@ class GlassPanel extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [
-                Color.alphaBlend(Colors.white.withValues(alpha: 0.24), base.withValues(alpha: 0.16)),
-                Color.alphaBlend(Colors.white.withValues(alpha: 0.07), base.withValues(alpha: 0.26)),
-              ],
+              colors: light
+                  ? [Colors.white.withValues(alpha: 0.92), Colors.white.withValues(alpha: 0.84)]
+                  : [
+                      Color.alphaBlend(Colors.white.withValues(alpha: 0.24), base.withValues(alpha: 0.16)),
+                      Color.alphaBlend(Colors.white.withValues(alpha: 0.07), base.withValues(alpha: 0.26)),
+                    ],
             ),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.32), width: 1.2),
+            border: Border.all(
+                color: light ? Colors.black.withValues(alpha: 0.08) : Colors.white.withValues(alpha: 0.32), width: 1.2),
             boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 24, offset: const Offset(0, 8)),
+              BoxShadow(
+                  color: Colors.black.withValues(alpha: light ? 0.12 : 0.28), blurRadius: 24, offset: const Offset(0, 8)),
             ],
           ),
           child: Stack(
@@ -107,10 +216,11 @@ Future<T?> showGlassSheet<T>({
     elevation: 0,
     showDragHandle: false,
     barrierColor: Colors.black.withValues(alpha: 0.35),
-    builder: (ctx) => GlassPanel(
-      radius: 30,
-      topOnly: true,
-      blur: 24,
+    // floating sheet with all corners rounded, like iOS 26/27, made of real liquid glass
+    builder: (ctx) => Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: GlassPanel(
+      radius: 38,
       child: Stack(
         children: [
           Padding(padding: const EdgeInsets.only(top: 22), child: builder(ctx)),
@@ -123,7 +233,8 @@ Future<T?> showGlassSheet<T>({
                 width: 38,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.35),
+                  color: (Theme.of(ctx).brightness == Brightness.light ? Colors.black : Colors.white)
+                      .withValues(alpha: 0.30),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -131,6 +242,7 @@ Future<T?> showGlassSheet<T>({
           ),
         ],
       ),
+    ),
     ),
   );
 }
@@ -241,7 +353,7 @@ Future<T?> showGlassMenu<T>(BuildContext context, List<GlassMenuItem<T>> items) 
 }
 
 
-/// Light glass look: no shader/blur (for use inside scrolling content, so it doesn't lag).
+/// Light glass look: no shader and no backdrop copy, so it is cheap inside scrolling content.
 class GlassLite extends StatelessWidget {
   const GlassLite({super.key, required this.child, this.radius = 20, this.tint});
 
@@ -252,44 +364,23 @@ class GlassLite extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(radius);
+    final light = Theme.of(context).brightness == Brightness.light;
+    final ink = light ? Colors.black : Colors.white;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: r,
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: 0.20),
-            Colors.white.withValues(alpha: 0.06),
-          ],
+          colors: [ink.withValues(alpha: light ? 0.07 : 0.20), ink.withValues(alpha: light ? 0.03 : 0.06)],
         ),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.22), width: 1),
+        border: Border.all(color: ink.withValues(alpha: light ? 0.10 : 0.22), width: 1),
       ),
       child: Stack(
         children: [
           if (tint != null)
-            Positioned.fill(
-              child: DecoratedBox(decoration: BoxDecoration(color: tint, borderRadius: r)),
-            ),
+            Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: tint, borderRadius: r))),
           child,
-          // specular highlight line at the top
-          Positioned(
-            top: 0,
-            left: radius,
-            right: radius,
-            height: 1,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [
-                    Colors.white.withValues(alpha: 0),
-                    Colors.white.withValues(alpha: 0.7),
-                    Colors.white.withValues(alpha: 0),
-                  ]),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );

@@ -42,6 +42,9 @@ class NetSpeed {
 /// Adaptive bitrate: picks the audio quality (e.g. 48 / 128 / 160 kbps) that the connection can
 /// carry with plenty of headroom, steps down when playback stalls and back up when it runs smoothly.
 class Abr {
+  /// Description of the stream chosen last, e.g. "Opus 160 kbps" (shown in settings).
+  static final ValueNotifier<String?> current = ValueNotifier<String?>(null);
+
   /// At or above this speed (kbit/s) the best quality is always used.
   static const goodKbps = 1500;
 
@@ -108,6 +111,8 @@ class Abr {
     }
     final out = [ladder[idx], ...ladder.sublist(idx + 1), ...ladder.sublist(0, idx).reversed];
     if (log) {
+      final pick = ladder[idx];
+      current.value = '${_isOpus(pick) ? 'Opus' : 'AAC'} ${(pick.bitrate / 1000).round()} kbps';
       debugPrint('[Mashify] abr: ${_label(ladder[idx])} kbps '
           '(mode ${mode.name}, speed ${sp?.round() ?? '?'} kbps, penalty $_penalty, '
           'options ${ladder.map(_label).join(' / ')})');

@@ -7,6 +7,7 @@ import '../screens/now_playing_screen.dart';
 import '../services/player_controller.dart';
 import 'common.dart';
 import 'glass.dart';
+import '../core/theme.dart';
 
 /// A frosted-glass mini player floating at the bottom.
 class MiniPlayer extends StatelessWidget {
@@ -88,7 +89,7 @@ class MiniPlayer extends StatelessWidget {
                             return LinearProgressIndicator(
                               value: total > 0 ? (pos / total).clamp(0.0, 1.0).toDouble() : 0,
                               minHeight: 2.5,
-                              backgroundColor: Colors.white.withValues(alpha: 0.06),
+                              backgroundColor: AppTheme.ink(0.06),
                               valueColor: AlwaysStoppedAnimation(cs.primary),
                             );
                           },

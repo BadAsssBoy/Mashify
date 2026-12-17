@@ -264,10 +264,6 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                               physics: const BouncingScrollPhysics(),
                               child: Row(
                                 children: [
-                                  ClipOval(
-                                    child: Image.asset('assets/icon/icon.png', width: 40, height: 40),
-                                  ),
-                                  const SizedBox(width: 10),
                                   _ModeChip(label: 'All', selected: !_musicTab, onTap: () => _setMode(false)),
                                   const SizedBox(width: 8),
                                   _ModeChip(label: 'Music', selected: _musicTab, onTap: () => _setMode(true)),
@@ -289,7 +285,8 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
                               HapticFeedback.selectionClick();
                               widget.onSearchTap();
                             },
-                            child: const GlassLite(
+                            child: const GlassPanel(
+                              interactive: true,
                               radius: 22,
                               child: SizedBox(
                                 width: 44,
@@ -307,20 +304,6 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
           ? MusicScreen(header: SafeArea(bottom: false, child: topRow))
           : Stack(
         children: [
-          Positioned(
-            top: -160,
-            left: -80,
-            right: -80,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 700),
-              height: 420,
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  colors: [cs.primary.withValues(alpha: 0.28), Colors.transparent],
-                ),
-              ),
-            ),
-          ),
           RefreshIndicator(
             onRefresh: _refresh,
             edgeOffset: MediaQuery.paddingOf(context).top,
@@ -328,13 +311,13 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
               controller: _scroll,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
-                // ---------- Top row: avatar + All / Music + shortcuts + search ----------
                 SliverSafeArea(
                   bottom: false,
                   sliver: SliverToBoxAdapter(
                     child: topRow,
                   ),
                 ),
+                // ---------- Top row: avatar + All / Music + shortcuts + search ----------
 
                 // ---------- Quick picks (2 column grid) ----------
                 if (quick != null && quick.length >= 4)
@@ -496,7 +479,7 @@ class _QuickPick extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: isCurrent ? const Color(0xFF1ED760) : Colors.white),
+                      color: isCurrent ? const Color(0xFF1ED760) : null),
                 ),
               ),
               const SizedBox(width: 8),
@@ -563,17 +546,19 @@ class _ModeChipState extends State<_ModeChip> {
         duration: Duration(milliseconds: _down ? 100 : 300),
         curve: _down ? Curves.easeOut : Curves.easeOutBack,
         // real liquid glass pill; a light green tint when selected
-        child: GlassLite(
+        child: GlassPanel(
+          interactive: true,
           radius: 19,
-          tint: sel ? const Color(0xFF1ED760).withValues(alpha: 0.55) : null,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 250),
             curve: Curves.easeOutCubic,
+            // light green tint when selected
+            color: sel ? const Color(0xFF1ED760).withValues(alpha: 0.55) : null,
             padding: const EdgeInsets.symmetric(horizontal: 19, vertical: 9.5),
             child: Text(
               widget.label,
               style: TextStyle(
-                color: Colors.white,
+                color: sel ? Colors.white : Theme.of(context).colorScheme.onSurface,
                 fontWeight: sel ? FontWeight.w800 : FontWeight.w700,
                 fontSize: 14.5,
                 height: 1.15,

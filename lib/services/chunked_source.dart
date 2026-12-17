@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 
 import 'abr.dart';
 import 'audio_cache.dart';
+import 'data_usage.dart';
 import 'net_client.dart';
 
 /// YouTube/Spotify-style "chunked streaming": instead of fetching the whole song at once, it
@@ -107,6 +108,7 @@ class ChunkedHttpSource extends StreamAudioSource {
           b.add(c);
         }
         var data = b.takeBytes();
+        DataUsage.I.add(data.length);
         // if the server ignores Range (200 + whole file), slice it ourselves
         if (res.status == 200 && (from > 0 || data.length > toIncl - from + 1)) {
           final end = math.min(toIncl + 1, data.length);

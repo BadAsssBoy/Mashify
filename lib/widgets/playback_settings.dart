@@ -3,128 +3,122 @@ import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../services/downloads.dart';
+import '../services/abr.dart';
 import '../services/player_controller.dart';
 import '../services/quality.dart';
-import 'glass.dart';
+import 'settings_kit.dart';
 
-/// Playback settings sheet: audio quality for Wi-Fi and for mobile data.
+/// Opens the "Playback Settings" page.
 Future<void> showPlaybackSettings(BuildContext context) {
-  return showGlassSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    builder: (_) => const _PlaybackSettings(),
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(builder: (_) => const PlaybackSettingsScreen()),
   );
 }
 
-class _PlaybackSettings extends StatefulWidget {
-  const _PlaybackSettings();
+class PlaybackSettingsScreen extends StatefulWidget {
+  const PlaybackSettingsScreen({super.key});
 
   @override
-  State<_PlaybackSettings> createState() => _PlaybackSettingsState();
+  State<PlaybackSettingsScreen> createState() => _PlaybackSettingsScreenState();
 }
 
-class _PlaybackSettingsState extends State<_PlaybackSettings> {
-  Widget _picker({
-    required String title,
-    required IconData icon,
-    required QualityMode current,
-    required ValueChanged<QualityMode> onPick,
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Icon(icon, size: 20, color: cs.primary),
-            const SizedBox(width: 8),
-            Text(title, style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
-          ]),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final m in QualityMode.values)
-                ChoiceChip(
-                  label: Text(Quality.label(m)),
-                  selected: current == m,
-                  onSelected: (_) => onPick(m),
-                ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(Quality.hint(current), style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-        ],
-      ),
+class _PlaybackSettingsScreenState extends State<PlaybackSettingsScreen> {
+  Future<void> _pickQuality(bool wifi) async {
+    final v = await showChoiceSheet<QualityMode>(
+      context,
+      title: wifi ? 'Wi-Fi quality' : 'Mobile data quality',
+      selected: wifi ? Quality.wifi : Quality.mobile,
+      options: [
+        for (final m in QualityMode.values) (m, Quality.label(m), '${Quality.hint(m)} · ${Quality.perHour(m)}'),
+      ],
     );
+    if (v == null) return;
+    await Quality.set(forWifi: wifi, mode: v);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _pickFade() async {
+    final v = await showChoiceSheet<int>(
+      context,
+      title: 'Fade between songs',
+      selected: PlaybackPrefs.fadeSecs,
+      options: const [
+        (0, 'Off', null),
+        (2, '2 seconds', null),
+        (4, '4 seconds', null),
+        (6, '6 seconds', null),
+      ],
+    );
+    if (v == null) return;
+    await PlaybackPrefs.setFadeSecs(v);
+    if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+    const gap = SizedBox(height: 26);
+    final fade = PlaybackPrefs.fadeSecs;
+    return SettingsPage(
+      title: 'Playback Settings',
+      children: [
+        SettingsGroup(
+          title: 'Streaming',
           children: [
-            Text('Playback', style: tt.titleLarge?.copyWith(fontWeight: FontWeight.w900)),
-            const SizedBox(height: 18),
-            _picker(
-              title: 'Audio quality on Wi-Fi',
+            SettingsRow(
               icon: Icons.wifi_rounded,
-              current: Quality.wifi,
-              onPick: (m) async {
-                await Quality.set(forWifi: true, mode: m);
-                if (mounted) setState(() {});
-              },
+              title: 'Wi-Fi quality',
+              subtitle: Quality.label(Quality.wifi),
+              onTap: () => _pickQuality(true),
             ),
-            _picker(
-              title: 'Audio quality on mobile data',
+            SettingsRow(
               icon: Icons.signal_cellular_alt_rounded,
-              current: Quality.mobile,
-              onPick: (m) async {
-                await Quality.set(forWifi: false, mode: m);
+              title: 'Mobile data quality',
+              subtitle: Quality.label(Quality.mobile),
+              onTap: () => _pickQuality(false),
+            ),
+            SettingsSwitch(
+              icon: Icons.fast_forward_rounded,
+              title: 'Pre-load next song on mobile data',
+              subtitle: 'Faster skips. Turn off to save a little data',
+              value: PlaybackPrefs.prefetchMobile,
+              onChanged: (v) async {
+                await PlaybackPrefs.setPrefetchMobile(v);
                 if (mounted) setState(() {});
               },
             ),
-            if (Platform.isAndroid) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 8, bottom: 6),
-                child: Text('Fade between songs',
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+            ValueListenableBuilder<String?>(
+              valueListenable: Abr.current,
+              builder: (_, now, __) => now == null
+                  ? const SizedBox.shrink()
+                  : SettingsRow(icon: Icons.graphic_eq_rounded, title: 'Last stream', subtitle: now),
+            ),
+          ],
+        ),
+        if (Platform.isAndroid) ...[
+          gap,
+          SettingsGroup(
+            title: 'Playback',
+            children: [
+              SettingsSwitch(
+                icon: Icons.all_inclusive_rounded,
+                title: 'Gapless playback',
+                subtitle: 'No pause between songs',
+                value: PlaybackPrefs.gapless,
+                onChanged: (v) async {
+                  await PlaybackPrefs.setGapless(v);
+                  if (mounted) setState(() {});
+                },
               ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final s in const [0, 2, 4, 6])
-                    ChoiceChip(
-                      label: Text(s == 0 ? 'Off' : '$s s'),
-                      selected: PlaybackPrefs.fadeSecs == s,
-                      onSelected: (_) async {
-                        await PlaybackPrefs.setFadeSecs(s);
-                        if (mounted) setState(() {});
-                      },
-                    ),
-                ],
+              SettingsRow(
+                icon: Icons.waves_rounded,
+                title: 'Fade between songs',
+                subtitle: fade == 0 ? 'Off' : '$fade seconds',
+                onTap: _pickFade,
               ),
-              Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 6),
-                child: Text('The song fades out at its end and the next one fades in',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Stable volume'),
-                subtitle: const Text('Evens out loud and quiet songs'),
+              SettingsSwitch(
+                icon: Icons.volume_up_rounded,
+                title: 'Stable volume',
+                subtitle: 'Evens out loud and quiet songs',
                 value: PlaybackPrefs.stableVolume,
                 onChanged: (v) async {
                   final ctl = PlayerScope.read(context);
@@ -134,31 +128,9 @@ class _PlaybackSettingsState extends State<_PlaybackSettings> {
                 },
               ),
             ],
-            if (Platform.isAndroid)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Gapless playback'),
-                subtitle: const Text('No pause between songs. Turn off if a song ever misbehaves'),
-                value: PlaybackPrefs.gapless,
-                onChanged: (v) async {
-                  await PlaybackPrefs.setGapless(v);
-                  if (mounted) setState(() {});
-                },
-              ),
-            if (Downloads.I.supported)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Download over Wi-Fi only'),
-                subtitle: const Text('Saves your mobile data'),
-                value: Downloads.I.wifiOnly,
-                onChanged: (v) async {
-                  await Downloads.I.setWifiOnly(v);
-                  if (mounted) setState(() {});
-                },
-              ),
-          ],
-        ),
-      ),
+          ),
+        ],
+      ],
     );
   }
 }

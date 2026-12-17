@@ -4,7 +4,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'data_usage.dart';
 import 'net_client.dart';
 import 'yt_service.dart' show NpStream;
 
@@ -14,7 +16,10 @@ import 'yt_service.dart' show NpStream;
 ///  - the first 256 KiB of songs that are likely to be tapped next are kept in memory, so they
 ///    start without waiting for the first download.
 class AudioCache {
-  static const maxBytes = 300 * 1024 * 1024;
+  static const _limitKey = 'cache_limit_mb';
+
+  /// Size limit of the song cache (the user can change it in settings).
+  static int maxBytes = 300 * 1024 * 1024;
   static const headBytes = 256 * 1024;
 
   static Directory? _dir;
@@ -32,6 +37,52 @@ class AudioCache {
     } catch (_) {
       return null;
     }
+  }
+
+  static int get limitMb => maxBytes ~/ (1024 * 1024);
+
+  static Future<void> load() async {
+    try {
+      final mb = (await SharedPreferences.getInstance()).getInt(_limitKey);
+      if (mb != null && mb >= 50) maxBytes = mb * 1024 * 1024;
+    } catch (_) {/* keep the default */}
+  }
+
+  static Future<void> setLimitMb(int mb) async {
+    maxBytes = mb * 1024 * 1024;
+    try {
+      await (await SharedPreferences.getInstance()).setInt(_limitKey, mb);
+    } catch (_) {}
+    unawaited(trim());
+  }
+
+  /// Bytes used by saved songs in the cache.
+  static Future<int> usedBytes() async {
+    var total = 0;
+    try {
+      final d = await _root();
+      if (d == null) return 0;
+      await for (final e in d.list()) {
+        if (e is File && !e.path.endsWith('.part')) total += await e.length();
+      }
+    } catch (_) {/* best effort */}
+    return total;
+  }
+
+  /// Deletes every cached song (a song that is being saved right now is left alone).
+  static Future<void> clear() async {
+    _heads.clear();
+    try {
+      final d = await _root();
+      if (d == null) return;
+      await for (final e in d.list()) {
+        if (e is! File) continue;
+        if (e.path.endsWith('.part') && _writing.any((id) => e.path.contains('/$id.'))) continue;
+        try {
+          await e.delete();
+        } catch (_) {}
+      }
+    } catch (_) {/* best effort */}
   }
 
   static String extFor(String mime) => mime.contains('webm') ? 'webm' : 'm4a';
@@ -134,6 +185,7 @@ class AudioCache {
         if (b.length >= headBytes) break;
       }
       var data = b.takeBytes();
+      DataUsage.I.add(data.length);
       if (data.length > headBytes) data = Uint8List.sublistView(data, 0, headBytes);
       if (data.isEmpty) return;
       _heads[id] = _Head(data, s.mime, s.bitrate);

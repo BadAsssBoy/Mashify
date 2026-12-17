@@ -14,6 +14,7 @@ import '../widgets/common.dart';
 import '../widgets/lyrics_view.dart';
 import '../widgets/throttled_spin.dart';
 import '../widgets/track_menu.dart';
+import '../core/theme.dart';
 
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({super.key});
@@ -24,7 +25,11 @@ class NowPlayingScreen extends StatefulWidget {
     Navigator.of(context).push(PageRouteBuilder(
       transitionDuration: const Duration(milliseconds: 450),
       reverseTransitionDuration: const Duration(milliseconds: 350),
-      pageBuilder: (_, __, ___) => const NowPlayingScreen(),
+      // the full-screen player is always dark (like Spotify): it sits on the song's artwork
+      pageBuilder: (_, __, ___) => ValueListenableBuilder<ColorScheme?>(
+        valueListenable: PlayerScope.read(context).scheme,
+        builder: (_, sc, __) => Theme(data: AppTheme.dark(sc), child: const NowPlayingScreen()),
+      ),
       transitionsBuilder: (_, a, __, child) => SlideTransition(
         position: Tween(begin: const Offset(0, 1), end: Offset.zero)
             .animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),

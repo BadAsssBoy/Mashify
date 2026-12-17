@@ -174,6 +174,17 @@ class LibraryController extends ChangeNotifier {
     _save();
   }
 
+  /// Forgets what was played: Recently played and the taste behind "Made for you".
+  void clearListening() {
+    recents.clear();
+    _stats.clear();
+    _againMemo = null;
+    try {
+      _prefs?.remove(_statsKey);
+    } catch (_) {}
+    _save();
+  }
+
   /// Clears the Home cache; Home loads fresh the next time it opens.
   void clearHomeCache() {
     homeCache.clear();

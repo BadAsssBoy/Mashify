@@ -877,7 +877,9 @@ class PlayerController extends ChangeNotifier {
       if (token != _token || !NetState.online) return;
       final n = _index + 1 < _queue.length ? _index + 1 : (_repeat == LoopKind.all ? 0 : -1);
       if (n >= 0 && n < _queue.length) {
-        if (!Downloads.I.has(_queue[n].id)) yt.prefetchWithHead(_queue[n].id);
+        if (!Downloads.I.has(_queue[n].id) && (NetState.onWifi || PlaybackPrefs.prefetchMobile)) {
+          yt.prefetchWithHead(_queue[n].id);
+        }
         LyricsService.warm(_queue[n]);
       }
       // On Wi-Fi also the song after that (a bit later), so skipping is fast too.

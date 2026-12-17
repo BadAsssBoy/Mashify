@@ -16,6 +16,7 @@ import '../services/yt_service.dart';
 import '../widgets/common.dart';
 import '../widgets/track_menu.dart';
 import '../widgets/track_tile.dart';
+import '../core/theme.dart';
 
 /// Live search: results appear as you type; scrolling down loads more.
 class SearchScreen extends StatefulWidget {
@@ -243,8 +244,8 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
               padding: const EdgeInsets.symmetric(horizontal: 16),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: on ? const Color(0xFF1ED760) : Colors.white.withValues(alpha: 0.08),
-                border: Border.all(color: on ? Colors.transparent : Colors.white.withValues(alpha: 0.14)),
+                color: on ? const Color(0xFF1ED760) : AppTheme.ink(0.08),
+                border: Border.all(color: on ? Colors.transparent : AppTheme.ink(0.14)),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Text(labels[k],
@@ -275,11 +276,11 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [Colors.white.withValues(alpha: 0.14), Colors.white.withValues(alpha: 0.05)],
+              colors: [AppTheme.ink(0.14), AppTheme.ink(0.05)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+            border: Border.all(color: AppTheme.ink(0.16)),
             borderRadius: BorderRadius.circular(26),
           ),
           child: Row(
@@ -302,7 +303,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
                     Text(t.cleanArtist,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: tt.bodyMedium?.copyWith(color: Colors.white70)),
+                        style: tt.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                   ],
                 ),
               ),
@@ -394,7 +395,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
+                            color: AppTheme.ink(0.08),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(Icons.history_rounded, size: 20, color: cs.onSurfaceVariant),
@@ -575,7 +576,7 @@ class _SearchScreenState extends State<SearchScreen> with AutomaticKeepAliveClie
                 child: Row(
                   children: [
                     const SizedBox(width: 16),
-                    Icon(Icons.search_rounded, color: Colors.white.withValues(alpha: 0.8), size: 24),
+                    Icon(Icons.search_rounded, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.8), size: 24),
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextField(

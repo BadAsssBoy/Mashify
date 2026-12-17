@@ -15,6 +15,7 @@ import '../services/yt_service.dart';
 import '../widgets/common.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/track_menu.dart';
+import '../core/theme.dart';
 
 const _kGreen = Color(0xFF1ED760);
 
@@ -412,19 +413,6 @@ class _MusicScreenState extends State<MusicScreen> {
 
     return Stack(
       children: [
-        Positioned(
-          top: -160,
-          left: -80,
-          right: -80,
-          child: IgnorePointer(
-            child: Container(
-              height: 420,
-              decoration: BoxDecoration(
-                gradient: RadialGradient(colors: [_kGreen.withValues(alpha: 0.22), Colors.transparent]),
-              ),
-            ),
-          ),
-        ),
         RefreshIndicator(
           onRefresh: _refresh,
           edgeOffset: MediaQuery.paddingOf(context).top,
@@ -818,7 +806,7 @@ class _Shimmer extends StatelessWidget {
         height: height,
         width: width,
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.06),
+          color: AppTheme.ink(0.06),
           borderRadius: BorderRadius.circular(radius),
         ),
       );
@@ -945,7 +933,8 @@ class _Header extends StatelessWidget {
           if (onSeeAll != null)
             TextButton(
               onPressed: onSeeAll,
-              child: const Text('Show all', style: TextStyle(color: Colors.white60, fontWeight: FontWeight.w700)),
+              child: Text('Show all',
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w700)),
             ),
         ],
       ),
@@ -980,7 +969,7 @@ class _SongRow extends StatelessWidget {
                 width: 28,
                 child: Text('$rank',
                     style: tt.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800, color: isCurrent ? _kGreen : Colors.white54)),
+                        fontWeight: FontWeight.w800, color: isCurrent ? _kGreen : tt.bodySmall?.color?.withValues(alpha: 0.6))),
               ),
             Artwork(url: track.thumb, size: 52, radius: 8),
             const SizedBox(width: 12),
@@ -992,17 +981,18 @@ class _SongRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: tt.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700, color: isCurrent ? _kGreen : Colors.white)),
+                          fontWeight: FontWeight.w700, color: isCurrent ? _kGreen : null)),
                   const SizedBox(height: 2),
                   Text(track.cleanArtist,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: tt.bodySmall?.copyWith(color: Colors.white60)),
+                      style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                 ],
               ),
             ),
             const SizedBox(width: 8),
-            Text(formatDuration(track.duration), style: tt.bodySmall?.copyWith(color: Colors.white54)),
+            Text(formatDuration(track.duration),
+                style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ],
         ),
       ),
@@ -1134,12 +1124,12 @@ class _Shelf extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: tt.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w800, color: cur ? _kGreen : Colors.white)),
+                                      fontWeight: FontWeight.w800, color: cur ? _kGreen : null)),
                               const SizedBox(height: 2),
                               Text(t.cleanArtist,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: tt.bodySmall?.copyWith(color: Colors.white60)),
+                                  style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                             ],
                           ),
                         ),
